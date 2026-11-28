@@ -15,8 +15,8 @@ checkpoints inside it.
 
 - **Done:** Tasks 1–10. Commits: `77511dc` (Phase 1 data foundation),
   `0199ae6` (Task 6, board domain), `a1ae914` (Tasks 7+8, the board at
-  `/app/tasks`), `ff9e710` (Task 10, tracker + board timer) and the Task 9
-  commit (drag & drop).
+  `/app/tasks`), `ff9e710` (Task 10, tracker + board timer) and `25f3463`
+  (Task 9, drag & drop).
 - **Next:** Tasks 11–13 (the `TaskPicker` and every session-creating
   surface), then 14–18 (report, dashboard), then 19–21 (optional).
 - **Residual, deliberately not fixed yet:** `useData()` returns a new object on
