@@ -67,7 +67,7 @@ const INVOICED_LABEL_KEYS: Record<string, string> = {
 
 export function BillableHours() {
   const { metrics, period } = useDashboard();
-  const { sessions, clients, settings, getProjectById } = useAppData();
+  const { sessions, clients, tasks, settings, getProjectById, getTaskById } = useAppData();
   const t = useT();
   const { toast } = useToast();
   const router = useRouter();
@@ -85,8 +85,11 @@ export function BillableHours() {
         clientId,
         clientName,
         getProjectById,
+        tasks,
+        getTaskById,
         noProjectLabel: t("sessions.noProject"),
         noClientLabel: t("metric.noClient"),
+        noTaskLabel: t("reports.noTask"),
       });
       const url = `${window.location.origin}/share/report?data=${encodeSharedReport(payload)}`;
       await copyToClipboard(url);

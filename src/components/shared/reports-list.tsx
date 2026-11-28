@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { Users } from "lucide-react";
+import { Download, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { segmentedList, segmentedTab } from "@/components/ui/segmented";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -10,7 +10,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/components/ui/toast";
 import { useAppData } from "@/contexts/data-context";
 import { useT } from "@/i18n";
-import { createReportSummary, encodeSharedReport, type ReportsRange } from "@/domain/report-share";
+import {
+  createReportSummary,
+  encodeSharedReport,
+  generateCSV,
+  type ReportsRange,
+} from "@/domain/report-share";
 import { copyToClipboard } from "@/lib/clipboard";
 
 const RANGES: ReportsRange[] = ["week", "month", "all"];
@@ -23,11 +28,27 @@ const RANGE_LABEL_KEYS: Record<ReportsRange, string> = {
 /** Reports page body: pick a range, copy a public /share/report link per
  *  client. Same payload builder the Billable Hours widget uses. */
 export function ReportsList() {
-  const { clients, sessions, settings, loading, getProjectById } = useAppData();
+  const { clients, sessions, tasks, settings, loading, getProjectById, getTaskById } = useAppData();
   const { toast } = useToast();
   const t = useT();
   const [range, setRange] = useState<ReportsRange>("week");
   const [busy, setBusy] = useState<string | null>(null);
+
+  /** The report for the whole range — the CSV holds every entry in it. */
+  const buildReport = () =>
+    createReportSummary({
+      sessions,
+      clients,
+      range,
+      defaultCurrency: settings?.default_currency ?? null,
+      defaultRate: settings?.default_rate ?? null,
+      getProjectById,
+      tasks,
+      getTaskById,
+      noProjectLabel: t("sessions.noProject"),
+      noClientLabel: t("metric.noClient"),
+      noTaskLabel: t("reports.noTask"),
+    });
 
   const share = async (clientId: string, clientName: string) => {
     setBusy(clientId);
@@ -41,8 +62,11 @@ export function ReportsList() {
         clientId,
         clientName,
         getProjectById,
+        tasks,
+        getTaskById,
         noProjectLabel: t("sessions.noProject"),
         noClientLabel: t("metric.noClient"),
+        noTaskLabel: t("reports.noTask"),
       });
       const url = `${window.location.origin}/share/report?data=${encodeSharedReport(payload)}`;
       await copyToClipboard(url);
@@ -55,24 +79,50 @@ export function ReportsList() {
     }
   };
 
+  /** The same report as a CSV file the user keeps. */
+  const downloadCsv = () => {
+    try {
+      const csv = generateCSV(buildReport());
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `logr-report-${range}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast(t("reports.csvExported"), "success");
+    } catch (e) {
+      console.error("[reports] csv export failed:", e);
+      toast(t("reports.copyLinkFailed"), "error");
+    }
+  };
+
   return (
     <div className="min-w-0 flex-1 overflow-x-hidden bg-page divide-y divide-line">
       <div className="flex min-w-0 flex-col bg-card px-6 py-5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-heading">{t("sidebar.reports")}</h1>
-          <Tabs.Root value={range} onValueChange={(v) => setRange(v as ReportsRange)}>
-            <Tabs.List className={segmentedList}>
-              {RANGES.map((r) => (
-                <Tabs.Trigger
-                  key={r}
-                  value={r}
-                  className={segmentedTab}
-                >
-                  {t(RANGE_LABEL_KEYS[r])}
-                </Tabs.Trigger>
-              ))}
-            </Tabs.List>
-          </Tabs.Root>
+          <div className="flex flex-wrap items-center gap-2">
+            <Tabs.Root value={range} onValueChange={(v) => setRange(v as ReportsRange)}>
+              <Tabs.List className={segmentedList}>
+                {RANGES.map((r) => (
+                  <Tabs.Trigger
+                    key={r}
+                    value={r}
+                    className={segmentedTab}
+                  >
+                    {t(RANGE_LABEL_KEYS[r])}
+                  </Tabs.Trigger>
+                ))}
+              </Tabs.List>
+            </Tabs.Root>
+            <Button size="sm" variant="outline" onClick={downloadCsv}>
+              <Download aria-hidden="true" />
+              {t("reports.downloadCsv")}
+            </Button>
+          </div>
         </div>
         <p className="mb-4 text-md-minus text-muted-foreground">{t("reports.shareHintClient")}</p>
 

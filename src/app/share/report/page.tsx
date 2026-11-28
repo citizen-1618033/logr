@@ -139,6 +139,11 @@ function ReportView() {
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <BreakdownList title={t("reports.byProject")} items={payload.topProjects} />
           <BreakdownList title={t("reports.byClient")} items={payload.topClients} />
+          {/* A link shared before tasks existed carries no task breakdown —
+              there is nothing to show, so the list stays away (D19). */}
+          {payload.version !== 1 && payload.topTasks.length > 0 && (
+            <BreakdownList title={t("reports.byTask")} items={payload.topTasks} />
+          )}
         </div>
 
         <Card>
@@ -154,7 +159,7 @@ function ReportView() {
                   <article key={session.id} className="border border-line bg-card p-[18px]">
                     <div className="flex flex-col items-start justify-between gap-3 md:flex-row">
                       <div>
-                        <h3 className="text-lg font-bold text-heading">{session.name}</h3>
+                        <h3 className="text-lg font-bold text-heading">{session.taskName ?? session.name}</h3>
                         <p className="mt-1 text-md-minus text-muted-foreground">
                           {session.projectName} • {formatReportDate(session.startedAt)}
                         </p>
