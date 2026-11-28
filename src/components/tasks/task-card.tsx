@@ -1,5 +1,6 @@
 "use client";
 
+import { useSortable } from "@dnd-kit/sortable";
 import { Clock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,39 +45,20 @@ function LiveTimerBadge() {
   );
 }
 
-/**
- * One task on the board. The "Move to" menu is the primary way to change a
- * task's column — it lists the other columns and reorders inside the current
- * one, so the board never depends on dragging.
- */
-export function TaskCard({
-  task,
-  projectName,
-  trackedSeconds,
-  index,
-  columnCount,
-  canReorder,
-  running,
-  onMove,
-  onEdit,
-  onDelete,
-}: {
+export interface TaskCardVisualProps {
   task: Task;
   projectName: string | null;
   trackedSeconds: number;
-  /** Position of the card inside its column. */
-  index: number;
-  /** Number of cards in the card's column. */
-  columnCount: number;
-  /** False when the column is sorted by something other than position — then
-   *  the order on screen is a view, and "move up" would have nothing to move. */
-  canReorder: boolean;
   /** True when the timer runs against this task. */
   running: boolean;
-  onMove: (toStatus: TaskStatus, toIndex: number) => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
+}
+
+/**
+ * A task card without any drag wiring. The board renders it a second time
+ * in the drag overlay, and a copy that carried its own sortable hook would
+ * register a second draggable under the same id.
+ */
+export function TaskCardContent({ task, projectName, trackedSeconds, running }: TaskCardVisualProps) {
   const t = useT();
   const { lang } = useLang();
   const priority = task.priority ?? "normal";
@@ -92,48 +74,6 @@ export function TaskCard({
           {priority !== "normal" && <span className="sr-only">{t(PRIORITY_LABEL_KEY[priority])}</span>}
         </span>
         <h3 className="min-w-0 flex-1 text-md font-medium leading-snug text-heading">{task.name}</h3>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t("tasks.moveTo")}
-              className="-mr-1 -mt-1 shrink-0 text-tertiary"
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuLabel>{t("tasks.moveTo")}</DropdownMenuLabel>
-            {TASK_STATUSES.filter((s) => s !== task.status).map((s) => (
-              <DropdownMenuItem key={s} onSelect={() => onMove(s, Number.MAX_SAFE_INTEGER)}>
-                {t("tasks.moveTo")} {t(`tasks.${s}`)}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={!canReorder || index <= 0}
-              onSelect={() => onMove(task.status, index - 1)}
-            >
-              {t("tasks.moveUp")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!canReorder || index >= columnCount - 1}
-              onSelect={() => onMove(task.status, index + 1)}
-            >
-              {t("tasks.moveDown")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onEdit}>
-              <Pencil aria-hidden="true" />
-              {t("common.edit")}
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-              <Trash2 aria-hidden="true" />
-              {t("common.delete")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
 
       {task.description && (
@@ -163,5 +103,152 @@ export function TaskCard({
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * The "Move to" menu of a card. It sits beside the draggable part of the
+ * card, not inside it: a drag handle that covers the whole card is a
+ * button, and a button role would swallow the menu from the accessibility
+ * tree.
+ */
+function TaskCardMenu({
+  task,
+  index,
+  columnCount,
+  canReorder,
+  onMove,
+  onEdit,
+  onDelete,
+}: {
+  task: Task;
+  index: number;
+  columnCount: number;
+  canReorder: boolean;
+  onMove: (toStatus: TaskStatus, toIndex: number) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("tasks.moveTo")}
+          className="-mr-1 -mt-1 shrink-0 text-tertiary"
+        >
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>{t("tasks.moveTo")}</DropdownMenuLabel>
+        {TASK_STATUSES.filter((s) => s !== task.status).map((s) => (
+          <DropdownMenuItem key={s} onSelect={() => onMove(s, Number.MAX_SAFE_INTEGER)}>
+            {t("tasks.moveTo")} {t(`tasks.${s}`)}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={!canReorder || index <= 0}
+          onSelect={() => onMove(task.status, index - 1)}
+        >
+          {t("tasks.moveUp")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!canReorder || index >= columnCount - 1}
+          onSelect={() => onMove(task.status, index + 1)}
+        >
+          {t("tasks.moveDown")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onEdit}>
+          <Pencil aria-hidden="true" />
+          {t("common.edit")}
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash2 aria-hidden="true" />
+          {t("common.delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * One task on the board.
+ *
+ * The whole card is the drag handle: grabbing it anywhere lifts the card,
+ * for the pointer and for the keyboard. The "Move to" menu sits next to
+ * the draggable part of the card, so it keeps its own place in the tab
+ * order and in the accessibility tree.
+ *
+ * The "Move to" menu is the primary way to change a task's column: it lists
+ * the other columns and reorders inside the current one, so the board never
+ * depends on dragging.
+ */
+export function TaskCard({
+  task,
+  projectName,
+  trackedSeconds,
+  index,
+  columnCount,
+  canReorder,
+  running,
+  onMove,
+  onEdit,
+  onDelete,
+}: TaskCardVisualProps & {
+  /** Position of the card inside its column. */
+  index: number;
+  /** Number of cards in the card's column. */
+  columnCount: number;
+  /** False when the column is sorted by something other than position — then
+   *  the order on screen is a view, and "move up" would have nothing to move. */
+  canReorder: boolean;
+  onMove: (toStatus: TaskStatus, toIndex: number) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id, disabled: !canReorder });
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+        transition,
+      }}
+      className="relative"
+    >
+      <div
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        className={`rounded-lg ${canReorder ? "cursor-grab active:cursor-grabbing" : ""} ${isDragging ? "opacity-40" : ""}`}
+      >
+        <TaskCardContent task={task} projectName={projectName} trackedSeconds={trackedSeconds} running={running} />
+      </div>
+      <div className="absolute right-3 top-3">
+        <TaskCardMenu
+          task={task}
+          index={index}
+          columnCount={columnCount}
+          canReorder={canReorder}
+          onMove={onMove}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      </div>
+    </div>
   );
 }

@@ -13,11 +13,12 @@ checkpoints inside it.
 
 ## Progress log
 
-- **Done:** Tasks 1–8 and Task 10. Commits: `77511dc` (Phase 1 data foundation),
+- **Done:** Tasks 1–10. Commits: `77511dc` (Phase 1 data foundation),
   `0199ae6` (Task 6, board domain), `a1ae914` (Tasks 7+8, the board at
-  `/app/tasks`), and the Task 10 commit.
-- **Next:** Task 9 (`@dnd-kit` drag & drop), then Tasks 11–13 (the `TaskPicker`
-  and every session-creating surface), then 14–18 (report, dashboard).
+  `/app/tasks`), `ff9e710` (Task 10, tracker + board timer) and the Task 9
+  commit (drag & drop).
+- **Next:** Tasks 11–13 (the `TaskPicker` and every session-creating
+  surface), then 14–18 (report, dashboard), then 19–21 (optional).
 - **Residual, deliberately not fixed yet:** `useData()` returns a new object on
   every render, so `useAppData()` consumers (the board included) still re-render
   once a second while the timer runs. The plan defers memoisng the data context
@@ -280,26 +281,59 @@ checkpoints inside it.
 **Description:** Pointer drag between columns and reorder within a column.
 
 **Acceptance criteria:**
-- [ ] `@dnd-kit/core` and `@dnd-kit/sortable` are added to `package.json` dependencies.
-- [ ] Each column is a droppable; each card is a sortable item.
-- [ ] The `KeyboardSensor` with `sortableKeyboardCoordinates` is registered, so the board is keyboard-draggable.
-- [ ] Dropping a card in another column changes its status and persists it (Task 8's persistence path is reused, not duplicated).
-- [ ] The drag overlay renders a copy of the card so the original stays in place while dragging.
-- [ ] The "Move to" menu from Task 8 still works and is the documented primary path.
+- [x] `@dnd-kit/core` and `@dnd-kit/sortable` are added to `package.json` dependencies.
+- [x] Each column is a droppable; each card is a sortable item.
+- [x] The `KeyboardSensor` with `sortableKeyboardCoordinates` is registered, so the board is keyboard-draggable.
+- [x] Dropping a card in another column changes its status and persists it (Task 8's persistence path is reused, not duplicated).
+- [x] The drag overlay renders a copy of the card so the original stays in place while dragging.
+- [x] The "Move to" menu from Task 8 still works and is the documented primary path.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: drag a card between columns and within a column; drag with the keyboard (Space to lift, arrows to move, Space to drop); confirm both persist across a reload.
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: drag a card between columns and within a column; drag with the keyboard (Space to lift, arrows to move, Space to drop); confirm both persist across a reload.
 
 **Dependencies:** Task 8
-**Files likely touched:** `package.json`, `src/components/tasks/task-board.tsx`, `src/components/tasks/task-column.tsx`, `src/components/tasks/task-card.tsx`
+**Files likely touched:** `package.json`, `src/components/tasks/task-board.tsx`, `src/components/tasks/task-column.tsx`, `src/components/tasks/task-card.tsx`, `src/domain/task-board.ts`, `src/domain/task-board.test.ts`, `src/i18n/app.ts`
 **Estimated scope:** Medium — 4 files
+
+**Notes from the implementation:**
+- **The whole card is the drag handle.** Grabbing a card anywhere lifts it —
+  there is no grip icon. The "Move to" button sits *beside* the draggable
+  part of the card, not inside it: dnd-kit's activator carries a `button`
+  role, and a button role would swallow the menu from the accessibility
+  tree and from the tab order. The card body is the activator, the wrapper
+  around it is the droppable node.
+- **No live reordering of the columns while dragging.** The first version
+  previewed the new order in React state on every `dragOver`, and the board
+  fell over with React's "maximum update depth exceeded": dnd-kit re-measures
+  the droppables when the layout changes, the collision changes with it, and
+  the new collision fires another `dragOver` — an endless loop. The board now
+  leaves the columns alone while a card is dragged: dnd-kit's own sortable
+  transforms move the other cards aside, the column under the card is
+  highlighted, and the drop is resolved from `over` at the end of the drag.
+  The rule "the card takes the place of the card it is dropped over" lives in
+  the domain module (`dropPlacement`).
+- **The index on screen is not the index in the column.** The board shows a
+  filtered slice of a column, so a drop index has to be mapped onto the
+  stored column before it is persisted — `resolveStoredIndex` does that, and
+  the "Move to" menu and the drag share it.
+- **A card that only moves inside its own column does not touch the clock.**
+  Reordering a card in "In progress" used to start the timer; the timer now
+  only follows the card when it *changes* column.
+- Dragging is only offered when the board is sorted by position, the same
+  rule the "Move up" / "Move down" items follow: under another sort the order
+  on screen is a view, not the stored order.
+- The card is a `button` role for the keyboard: space lifts it, the arrow
+  keys move it (left/right between columns, up/down inside one), space drops
+  it and escape cancels. The announcements are translated
+  (`tasks.dragInstructions`, `tasks.dragPickup`, `tasks.dragOver`,
+  `tasks.dragDrop`, `tasks.dragCancel`).
 
 ---
 
 ### Checkpoint: Drag & drop
-- [ ] Pointer drag, keyboard drag and the no-drag path all work
+- [x] Pointer drag, keyboard drag and the no-drag path all work
 - [ ] Review with human before proceeding
 
 ---

@@ -9,6 +9,11 @@ import {
   sortTasks,
   isOverdue,
   estimateSeconds,
+  dropPlacement,
+  resolveStoredIndex,
+  columnDroppableId,
+  isColumnDroppableId,
+  statusOfDroppableId,
   type ProjectFilter,
 } from "./task-board";
 
@@ -355,5 +360,106 @@ describe("column status values", () => {
   it("covers every status a task can have", () => {
     const statuses: TaskStatus[] = ["backlog", "todo", "in_progress", "review", "done"];
     expect([...TASK_STATUSES].sort()).toEqual([...statuses].sort());
+  });
+});
+
+describe("droppable ids", () => {
+  it("namespaces the columns so they cannot collide with a task id", () => {
+    expect(columnDroppableId("todo")).not.toBe("todo");
+    expect(isColumnDroppableId(columnDroppableId("todo"))).toBe(true);
+    expect(isColumnDroppableId("abc123def456")).toBe(false);
+  });
+
+  it("reads the column back out of its id", () => {
+    expect(statusOfDroppableId(columnDroppableId("in_progress"))).toBe("in_progress");
+    expect(statusOfDroppableId("abc123def456")).toBeNull();
+    expect(statusOfDroppableId("column:nonsense")).toBeNull();
+  });
+});
+
+describe("dropPlacement", () => {
+  const columns = (over: Partial<Record<TaskStatus, Task[]>> = {}) => {
+    const base = {} as Record<TaskStatus, Task[]>;
+    for (const status of TASK_STATUSES) base[status] = [];
+    return { ...base, ...over };
+  };
+
+  it("puts the card in the place of the card it was dropped over", () => {
+    const board = columns({ review: [task({ id: "x" }), task({ id: "y" })] });
+    expect(dropPlacement(board, "a", "y")).toEqual({ status: "review", visibleIndex: 1 });
+  });
+
+  it("puts the card at the end of the column it was dropped on", () => {
+    const board = columns({ review: [task({ id: "x" }), task({ id: "y" })] });
+    expect(dropPlacement(board, "a", columnDroppableId("review"))).toEqual({
+      status: "review",
+      visibleIndex: 2,
+    });
+  });
+
+  it("counts the card that is moved out of the column it came from", () => {
+    const board = columns({ review: [task({ id: "x" }), task({ id: "a" })] });
+    expect(dropPlacement(board, "a", columnDroppableId("review"))).toEqual({
+      status: "review",
+      visibleIndex: 1,
+    });
+  });
+
+  it("moves a card into another column", () => {
+    const board = columns({ todo: [task({ id: "a" })], done: [task({ id: "z" })] });
+    expect(dropPlacement(board, "a", "z")).toEqual({ status: "done", visibleIndex: 0 });
+  });
+
+  it("is null for something that is not on the board", () => {
+    const board = columns({ todo: [task({ id: "a" })] });
+    expect(dropPlacement(board, "a", "missing")).toBeNull();
+  });
+});
+
+describe("resolveStoredIndex", () => {
+  const column = (ids: string[]) =>
+    ids.map((id, i) => task({ id, status: "todo", position: i, project_id: "p1" }));
+
+  it("is the visible index when nothing is filtered out", () => {
+    const tasks = column(["a", "b", "c"]);
+    expect(resolveStoredIndex(tasks, "b", "todo", 0, ALL, "")).toBe(0);
+    expect(resolveStoredIndex(tasks, "b", "todo", 2, ALL, "")).toBe(2);
+  });
+
+  it("counts every task in the column, not only the visible ones", () => {
+    // The board shows "a" and "c"; "b" is another project's task.
+    const tasks = [
+      task({ id: "a", status: "todo", position: 0, project_id: "p1" }),
+      task({ id: "b", status: "todo", position: 1, project_id: "p2" }),
+      task({ id: "c", status: "todo", position: 2, project_id: "p1" }),
+    ];
+    const filter: ProjectFilter = { kind: "project", projectId: "p1" };
+    // Dropping "a" in front of "c" puts it at "c"'s place in the column.
+    expect(resolveStoredIndex(tasks, "a", "todo", 1, filter, "")).toBe(2);
+  });
+
+  it("puts a card at the end of the column when it is dropped past the last one", () => {
+    const tasks = column(["a", "b", "c"]);
+    // "a" is out of the column, so the column it lands in holds "b" and "c".
+    expect(resolveStoredIndex(tasks, "a", "todo", 99, ALL, "")).toBe(2);
+  });
+
+  it("ignores the card that is being moved", () => {
+    const tasks = column(["a", "b", "c"]);
+    // "b" is out of the column, so "c" is the second task left in it.
+    expect(resolveStoredIndex(tasks, "b", "todo", 1, ALL, "")).toBe(1);
+  });
+
+  it("takes the search filter into account", () => {
+    const tasks = [
+      task({ id: "a", name: "Fix login", status: "todo", position: 0 }),
+      task({ id: "b", name: "Ship release", status: "todo", position: 1 }),
+    ];
+    expect(resolveStoredIndex(tasks, "a", "todo", 1, ALL, "ship")).toBe(1);
+  });
+
+  it("clamps a negative index to the front of the column", () => {
+    const tasks = column(["a", "b"]);
+    expect(resolveStoredIndex(tasks, "b", "todo", -1, ALL, "")).toBe(0);
   });
 });

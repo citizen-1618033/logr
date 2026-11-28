@@ -251,3 +251,85 @@ export function nextPosition(tasks: Task[], status: TaskStatus): number {
   const positions = columnTasks(tasks, status).map((t) => t.position ?? -1);
   return positions.length ? Math.max(...positions) + 1 : 0;
 }
+
+// ── Drag & drop ──
+
+/**
+ * A column's droppable id. Namespaced so it can never collide with a task
+ * id — the board tells the two apart by the prefix.
+ */
+const COLUMN_PREFIX = "column:";
+
+/** The droppable id of a column. */
+export function columnDroppableId(status: TaskStatus): string {
+  return `${COLUMN_PREFIX}${status}`;
+}
+
+/** True for a column's droppable id. */
+export function isColumnDroppableId(id: string): boolean {
+  return id.startsWith(COLUMN_PREFIX);
+}
+
+/** The column a droppable id stands for, or null when it is a task. */
+export function statusOfDroppableId(id: string): TaskStatus | null {
+  if (!isColumnDroppableId(id)) return null;
+  const status = id.slice(COLUMN_PREFIX.length);
+  return (TASK_STATUSES as string[]).includes(status) ? (status as TaskStatus) : null;
+}
+
+/**
+ * Where a card lands when it is dropped. It takes the place of the card it
+ * was dropped over, or it goes to the end of the column it was dropped on.
+ *
+ * `columns` is the board's visible columns. The returned index is where the
+ * card ends up in that column — the index of the card it was dropped over,
+ * which is the index the card takes over.
+ */
+export function dropPlacement(
+  columns: Record<TaskStatus, Task[]>,
+  taskId: string,
+  overId: string,
+): { status: TaskStatus; visibleIndex: number } | null {
+  const columnStatus = statusOfDroppableId(overId);
+  if (columnStatus) {
+    const visible = columns[columnStatus];
+    const inColumn = visible.some((task) => task.id === taskId);
+    // Dropped on the column itself: the card goes to the end of it.
+    return {
+      status: columnStatus,
+      visibleIndex: Math.max(0, visible.length - (inColumn ? 1 : 0)),
+    };
+  }
+
+  const status = TASK_STATUSES.find((s) => columns[s].some((task) => task.id === overId));
+  if (!status) return null;
+  // Dropped on a card: the card takes that card's place.
+  return { status, visibleIndex: columns[status].findIndex((task) => task.id === overId) };
+}
+
+/**
+ * The index a task lands at in the stored column, given where it was
+ * dropped in the visible one. A filter hides tasks, so the two are
+ * different numbers: the visible index counts the tasks the board shows,
+ * the stored index counts every task in the column.
+ *
+ * `visibleIndex` is the index the task ends up at among the visible tasks
+ * of the target column — the index it is dropped at on screen.
+ */
+export function resolveStoredIndex(
+  tasks: Task[],
+  taskId: string,
+  toStatus: TaskStatus,
+  visibleIndex: number,
+  filter: ProjectFilter,
+  search: string,
+): number {
+  const column = sortTasks(columnTasks(tasks, toStatus), "position");
+  const without = column.filter((task) => task.id !== taskId);
+  const visible = without.filter(
+    (task) => matchesProject(task, filter) && matchesSearch(task, search),
+  );
+  if (visibleIndex < 0) return 0;
+  if (visibleIndex >= visible.length) return without.length;
+  return without.indexOf(visible[visibleIndex]);
+}
