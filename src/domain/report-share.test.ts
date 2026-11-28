@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Client, Session } from "@/types/database";
+import type { Client, Session, Task } from "@/types/database";
 import {
   getRangeStart,
   encodeSharedReport,
@@ -9,6 +9,7 @@ import {
   type SharedReportPayload,
 } from "./report-share";
 import { fmtDurationCompact as formatDuration, getCurrencySymbol } from "@/lib/format";
+import { encodeShareData } from "@/lib/base64";
 
 // ── Fixtures ──
 
@@ -18,6 +19,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     user_id: "u1",
     client_id: null,
     project_id: null,
+    task_id: null,
     name: "Work",
     notes: null,
     tags: [],
@@ -27,6 +29,24 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     billing_type: "hourly",
     payment_status: "unpaid",
     created_at: "2026-06-10T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: "t1",
+    user_id: "u1",
+    project_id: "p1",
+    name: "Fix the login loop",
+    description: null,
+    status: "todo",
+    priority: "normal",
+    estimate_minutes: null,
+    due_date: null,
+    position: 0,
+    created_at: "2026-06-01T00:00:00.000Z",
+    updated_at: "2026-06-01T00:00:00.000Z",
     ...overrides,
   };
 }
@@ -112,7 +132,7 @@ describe("getCurrencySymbol", () => {
 
 describe("encode/decode shared report", () => {
   const payload: SharedReportPayload = {
-    version: 1,
+    version: 2,
     range: "month",
     currency: "EUR",
     totalSeconds: 7200,
@@ -123,6 +143,7 @@ describe("encode/decode shared report", () => {
     sessions: [],
     topProjects: [],
     topClients: [],
+    topTasks: [],
   };
 
   it("round-trips a payload", () => {
@@ -138,15 +159,51 @@ describe("encode/decode shared report", () => {
   });
 
   it("returns null for wrong version", () => {
-    const bad = encodeSharedReport({ ...payload, version: 2 as 1 });
+    const bad = encodeSharedReport({ ...payload, version: 3 as 2 });
     expect(decodeSharedReport(bad)).toBeNull();
+  });
+
+  it("still reads a version 1 payload shared before tasks existed", () => {
+    // A hand-written version 1 payload — the shape a link shared before
+    // this change carries.
+    const legacy = {
+      version: 1,
+      range: "month",
+      currency: "EUR",
+      totalSeconds: 7200,
+      billableSeconds: 3600,
+      billableAmount: 100,
+      paidAmount: 50,
+      generatedAt: "2026-06-15T00:00:00.000Z",
+      sessions: [
+        {
+          id: "s1",
+          name: "Build feature",
+          projectName: "Website",
+          startedAt: "2026-06-10T10:00:00.000Z",
+          durationSeconds: 3600,
+          rate: 50,
+          amount: 50,
+          paymentStatus: "unpaid",
+          billingType: "hourly",
+        },
+      ],
+      topProjects: [{ name: "Website", durationSeconds: 3600 }],
+      topClients: [{ name: "Acme", durationSeconds: 3600 }],
+    };
+
+    const decoded = decodeSharedReport(encodeShareData(legacy));
+    expect(decoded).not.toBeNull();
+    expect(decoded!.version).toBe(1);
+    expect(decoded!.topTasks).toEqual([]);
+    expect(decoded!.sessions[0].taskName).toBeUndefined();
   });
 });
 
 describe("generateCSV", () => {
   it("emits a header and one row", () => {
     const report: SharedReportPayload = {
-      version: 1,
+      version: 2,
       range: "all",
       currency: "USD",
       totalSeconds: 3600,
@@ -165,19 +222,90 @@ describe("generateCSV", () => {
           amount: 50,
           paymentStatus: "unpaid",
           billingType: "hourly",
+          taskId: "t1",
+          taskName: "Build the feature",
         },
       ],
       topProjects: [],
       topClients: [],
+      topTasks: [],
     };
 
     const csv = generateCSV(report);
     const lines = csv.split("\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "Date,Description,Project,Duration (sec),Duration (h),Rate,Amount,Status",
+      "Date,Description,Task,Project,Duration (sec),Duration (h),Rate,Amount,Status",
     );
-    expect(lines[1]).toBe('2026-06-10,"Build feature","Website",3600,1.00,50,50.00,unpaid');
+    expect(lines[1]).toBe(
+      '2026-06-10,"Build feature","Build the feature","Website",3600,1.00,50,50.00,unpaid',
+    );
+  });
+
+  it("leaves the task column empty for time tracked without a task", () => {
+    const report: SharedReportPayload = {
+      version: 2,
+      range: "all",
+      currency: "USD",
+      totalSeconds: 3600,
+      billableSeconds: 0,
+      billableAmount: 0,
+      paidAmount: 0,
+      generatedAt: "2026-06-15T00:00:00.000Z",
+      sessions: [
+        {
+          id: "s1",
+          name: "Loose work",
+          projectName: "No project",
+          startedAt: "2026-06-10T10:00:00.000Z",
+          durationSeconds: 3600,
+          rate: 0,
+          amount: 0,
+          paymentStatus: "unpaid",
+          billingType: "hourly",
+        },
+      ],
+      topProjects: [],
+      topClients: [],
+      topTasks: [],
+    };
+
+    const lines = generateCSV(report).split("\n");
+    expect(lines[1]).toBe('2026-06-10,"Loose work","","No project",3600,1.00,0,0.00,unpaid');
+  });
+
+  it("names the task in the task column when the entry kept its own label", () => {
+    const report: SharedReportPayload = {
+      version: 2,
+      range: "all",
+      currency: "USD",
+      totalSeconds: 3600,
+      billableSeconds: 0,
+      billableAmount: 0,
+      paidAmount: 0,
+      generatedAt: "2026-06-15T00:00:00.000Z",
+      sessions: [
+        {
+          id: "s1",
+          // The entry kept the task's name from when the time was tracked.
+          name: "Old title",
+          projectName: "Website",
+          startedAt: "2026-06-10T10:00:00.000Z",
+          durationSeconds: 3600,
+          rate: 0,
+          amount: 0,
+          paymentStatus: "unpaid",
+          billingType: "hourly",
+          taskId: "t1",
+        },
+      ],
+      topProjects: [],
+      topClients: [],
+      topTasks: [],
+    };
+
+    const lines = generateCSV(report).split("\n");
+    expect(lines[1]).toBe('2026-06-10,"Old title","Old title","Website",3600,1.00,0,0.00,unpaid');
   });
 });
 
@@ -262,5 +390,93 @@ describe("createReportSummary", () => {
     // Per-session amount = fixed_budget / number of sibling sessions = 2000/2 = 1000.
     const amounts = summary.sessions.map((s) => s.amount).sort();
     expect(amounts).toEqual([1000, 1000]);
+  });
+
+  it("breaks the time down by task", () => {
+    const sessions: Session[] = [
+      makeSession({ id: "t1", task_id: "ta", name: "Fix the login loop", duration_seconds: 3600 }),
+      makeSession({ id: "t2", task_id: "ta", name: "Fix the login loop", duration_seconds: 1800 }),
+      makeSession({ id: "t3", task_id: "tb", name: "Ship the release", duration_seconds: 900 }),
+    ];
+    const tasks = [
+      makeTask({ id: "ta", name: "Fix the login loop" }),
+      makeTask({ id: "tb", name: "Ship the release" }),
+    ];
+
+    const summary = createReportSummary({
+      sessions,
+      clients: [],
+      range: "all",
+      getProjectById: () => undefined,
+      tasks,
+    });
+
+    expect(summary.topTasks).toEqual([
+      { name: "Fix the login loop", durationSeconds: 5400 },
+      { name: "Ship the release", durationSeconds: 900 },
+    ]);
+  });
+
+  it("buckets time tracked without a task", () => {
+    const sessions: Session[] = [
+      makeSession({ id: "t1", task_id: null, name: "Loose work", duration_seconds: 3600 }),
+    ];
+
+    const summary = createReportSummary({
+      sessions,
+      clients: [],
+      range: "all",
+      getProjectById: () => undefined,
+      tasks: [],
+    });
+
+    expect(summary.topTasks).toEqual([{ name: "No task", durationSeconds: 3600 }]);
+  });
+
+  it("uses the caller's label for the bucket of time tracked without a task", () => {
+    const summary = createReportSummary({
+      sessions: [makeSession({ task_id: null, duration_seconds: 600 })],
+      clients: [],
+      range: "all",
+      getProjectById: () => undefined,
+      noTaskLabel: "Без задачі",
+    });
+
+    expect(summary.topTasks).toEqual([{ name: "Без задачі", durationSeconds: 600 }]);
+  });
+
+  it("resolves the task's live name and only carries it when it differs", () => {
+    const sessions: Session[] = [
+      // The entry kept the name the task had when the time was tracked.
+      makeSession({ id: "t1", task_id: "ta", name: "Old title" }),
+      makeSession({ id: "t2", task_id: "ta", name: "New title" }),
+    ];
+
+    const summary = createReportSummary({
+      sessions,
+      clients: [],
+      range: "all",
+      getProjectById: () => undefined,
+      getTaskById: (id) =>
+        id === "ta" ? makeTask({ id: "ta", name: "New title" }) : undefined,
+    });
+
+    const [first, second] = summary.sessions;
+    expect(first.taskId).toBe("ta");
+    expect(first.taskName).toBe("New title");
+    // The name matches the task's live name — nothing extra to carry.
+    expect(second.taskName).toBeUndefined();
+  });
+
+  it("finds the task through the caller's lookup", () => {
+    const summary = createReportSummary({
+      sessions: [makeSession({ task_id: "ta", duration_seconds: 120 })],
+      clients: [],
+      range: "all",
+      getProjectById: () => undefined,
+      getTaskById: (id) => (id === "ta" ? makeTask({ id: "ta", name: "From the lookup" }) : undefined),
+    });
+
+    expect(summary.topTasks).toEqual([{ name: "From the lookup", durationSeconds: 120 }]);
   });
 });

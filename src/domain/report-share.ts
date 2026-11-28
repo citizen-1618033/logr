@@ -1,8 +1,12 @@
-import type { Client, Session } from "@/types/database";
+import type { Client, Session, Task } from "@/types/database";
 import { startOfWeek, startOfMonth } from "@/lib/date";
 import { encodeShareData, decodeShareData } from "@/lib/base64";
 
 export type ReportsRange = "week" | "month" | "all";
+
+/** The version the app writes. Links shared before tasks existed carry
+ *  version 1 — they are still read (D19). */
+export const SHARED_REPORT_VERSION = 2;
 
 export interface ReportBreakdownItem {
   name: string;
@@ -19,10 +23,15 @@ export interface SharedReportSessionItem {
   amount: number;
   paymentStatus: "paid" | "unpaid";
   billingType: "hourly" | "fixed";
+  /** The task the time was tracked against, when there was one. */
+  taskId?: string;
+  /** The task's live name — only when it differs from the entry's own
+   *  label, so the payload stays small (D16). */
+  taskName?: string;
 }
 
 export interface SharedReportPayload {
-  version: 1;
+  version: 1 | 2;
   range: ReportsRange;
   currency: string;
   clientId?: string;
@@ -35,6 +44,8 @@ export interface SharedReportPayload {
   sessions: SharedReportSessionItem[];
   topProjects: ReportBreakdownItem[];
   topClients: ReportBreakdownItem[];
+  /** Time per task. A version 1 payload has none. */
+  topTasks: ReportBreakdownItem[];
 }
 
 interface CreateReportSummaryInput {
@@ -53,8 +64,12 @@ interface CreateReportSummaryInput {
     billing_type?: string;
     fixed_budget?: number | null;
   } | undefined;
+  /** The user's tasks — used when no lookup is given. */
+  tasks?: Task[];
+  getTaskById?: (id: string | null) => Task | undefined;
   noProjectLabel?: string;
   noClientLabel?: string;
+  noTaskLabel?: string;
 }
 
 export function getRangeStart(range: ReportsRange, now = new Date()): Date | null {
@@ -72,11 +87,18 @@ export function createReportSummary({
   clientId,
   clientName,
   getProjectById,
+  tasks = [],
+  getTaskById,
   noProjectLabel = "No project",
   noClientLabel = "No client",
+  noTaskLabel = "No task",
 }: CreateReportSummaryInput): SharedReportPayload {
   const startDate = getRangeStart(range);
   const startStr = startDate?.toISOString() || "";
+  // The tasks the report knows about: the caller's lookup, or a map built
+  // from the list it handed over.
+  const taskMap = new Map(tasks.map((task) => [task.id, task]));
+  const findTask = getTaskById ?? ((id: string | null) => (id ? taskMap.get(id) : undefined));
   const filteredByClient = clientId
     ? sessions.filter((session) => {
         if (session.client_id === clientId) return true;
@@ -154,7 +176,7 @@ export function createReportSummary({
   };
 
   return {
-    version: 1,
+    version: SHARED_REPORT_VERSION,
     range,
     currency: defaultCurrency || "USD",
     clientId: clientId || undefined,
@@ -177,9 +199,10 @@ export function createReportSummary({
           ? (session.duration_seconds / 3600) * rate
           : fixedAmountPerSession;
 
-        return {
+        const name = session.name || "Untitled session";
+        const item: SharedReportSessionItem = {
           id: session.id,
-          name: session.name || "Untitled session",
+          name,
           projectName: session.project_id ? getProjectById(session.project_id)?.name || noProjectLabel : noProjectLabel,
           startedAt: session.started_at,
           durationSeconds: session.duration_seconds,
@@ -188,6 +211,15 @@ export function createReportSummary({
           paymentStatus: session.payment_status,
           billingType: session.billing_type,
         };
+        if (session.task_id) {
+          item.taskId = session.task_id;
+          // The task's live name, so renaming a task updates the report
+          // (D16). It is only carried when it differs from the entry's own
+          // label — the payload lives in a URL.
+          const taskName = findTask(session.task_id)?.name;
+          if (taskName && taskName !== name) item.taskName = taskName;
+        }
+        return item;
       }),
     topProjects: buildBreakdown(
       (session) => session.project_id || "__none__",
@@ -196,6 +228,10 @@ export function createReportSummary({
     topClients: buildBreakdown(
       (session) => session.client_id || "__none__",
       (key) => (key === "__none__" ? noClientLabel : clients.find((client) => client.id === key)?.name || noClientLabel),
+    ),
+    topTasks: buildBreakdown(
+      (session) => session.task_id || "__none__",
+      (key) => (key === "__none__" ? noTaskLabel : findTask(key)?.name || noTaskLabel),
     ),
   };
 }
@@ -206,7 +242,10 @@ export function encodeSharedReport(payload: SharedReportPayload): string {
 
 export function decodeSharedReport(value: string): SharedReportPayload | null {
   const parsed = decodeShareData<SharedReportPayload>(value);
-  return parsed?.version === 1 ? parsed : null;
+  // Links shared before tasks existed carry version 1 — they still render
+  // (D19), they just have no task breakdown.
+  if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) return null;
+  return { ...parsed, topTasks: parsed.topTasks ?? [] };
 }
 
 function escapeCSVField(value: string): string {
@@ -218,10 +257,13 @@ function escapeCSVField(value: string): string {
 }
 
 export function generateCSV(report: SharedReportPayload): string {
-  const headers = ["Date", "Description", "Project", "Duration (sec)", "Duration (h)", "Rate", "Amount", "Status"];
+  const headers = ["Date", "Description", "Task", "Project", "Duration (sec)", "Duration (h)", "Rate", "Amount", "Status"];
   const rows = report.sessions.map((s) => [
     s.startedAt.slice(0, 10),
     escapeCSVField(s.name),
+    // The task's name — the live one when it differs from the entry's own
+    // label, the entry's label otherwise (it is the task's title then).
+    escapeCSVField(s.taskId ? (s.taskName ?? s.name) : ""),
     escapeCSVField(s.projectName),
     s.durationSeconds,
     (s.durationSeconds / 3600).toFixed(2),
