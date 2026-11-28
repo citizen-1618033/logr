@@ -1,0 +1,558 @@
+# Task Management + Kanban Board — Task List
+
+Plan: [`tasks/plan.md`](./plan.md) · Decisions D1–D23 in the plan are binding.
+
+**Verification commands**
+- Type check: `npm run typecheck` · Lint: `npm run lint` · Tests: `npm test` (Vitest)
+- Full gate: `npm run check` (typecheck → lint → test → build)
+- PocketBase: `docker compose up -d` applies `pb_migrations/` on container start
+- Dev app: `npm run dev`
+
+**One branch, one PR** (D23) — the phases below are the working order and the review
+checkpoints inside it.
+
+---
+
+## Phase 1 — Data foundation
+
+### Task 1: `tasks` collection migration
+
+**Description:** Create the `tasks` PocketBase collection, following the conventions of
+`pb_migrations/1758000002_create_projects.js` and `1758000007_create_activities.js`.
+
+**Acceptance criteria:**
+- [ ] `pb_migrations/1758000015_create_tasks.js` follows the repo convention: `/// <reference path="../pb_data/types.d.ts" />`, `migrate(up, down)`, `new Collection({ type: "base", name: "tasks", ... })`, and a `down` step that deletes the collection.
+- [ ] Fields, in the repo's order (relations → scalars → autodate):
+  - `user` — relation → `users`, required, `cascadeDelete: true`, `maxSelect: 1`
+  - `project` — relation → `projects`, **optional**, `cascadeDelete: false`, `maxSelect: 1` (D3: "No project" is a valid bucket)
+  - `name` — text, required
+  - `description` — text, optional
+  - `status` — select, required, `maxSelect: 1`, `["backlog","todo","in_progress","review","done"]` (D2)
+  - `priority` — select, optional, `maxSelect: 1`, `["low","normal","high","urgent"]` (D5)
+  - `estimate_minutes` — number, optional (D6)
+  - `due_date` — date, optional
+  - `position` — number, optional
+  - `created` / `updated` — autodate
+- [ ] `collectionId` values are resolved with `app.findCollectionByNameOrId(...)` — never hand-written.
+- [ ] API rules match every owned collection: `listRule`/`viewRule`/`updateRule`/`deleteRule` = `"user = @request.auth.id"`, `createRule` = `'@request.auth.id != "" && user = @request.auth.id'`.
+- [ ] Indexes: `idx_tasks_user`, `idx_tasks_project`, `idx_tasks_status`.
+- [ ] No `client` field (D4 — the client is derived from the project) and no `legacy_id` / `original_created_at` (the collection is never imported from the legacy Postgres database).
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Build succeeds: `npm run build`
+- [ ] Manual check: `docker compose up -d`; in the PocketBase admin UI confirm the `tasks` collection, its fields and rules; confirm the `down` migration removes it cleanly on rollback.
+
+**Dependencies:** None
+**Files likely touched:** `pb_migrations/1758000015_create_tasks.js`
+**Estimated scope:** Small — 1 file
+
+---
+
+### Task 2: `sessions.task` relation migration
+
+**Description:** Add the optional `task` relation to `sessions` so time entries can point at a task.
+
+**Acceptance criteria:**
+- [ ] `pb_migrations/1758000016_add_session_task.js` adds `{ type: "relation", name: "task", required: false, collectionId: tasks.id, cascadeDelete: false, maxSelect: 1 }` to the `sessions` collection, following the "add field" pattern of `1758000012_add_session_jira_worklog_id.js` (`collection.fields.add(new Field({...}))` then `app.save(collection)`).
+- [ ] Index `CREATE INDEX idx_sessions_task ON sessions (task)` is added.
+- [ ] `cascadeDelete` is `false` — deleting a task must never delete tracked time (D17).
+- [ ] The `down` step removes the field and the index.
+- [ ] Existing sessions are unaffected (the field is optional and defaults to blank).
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Manual check: with the migration applied, every pre-existing session still lists and has `task === ""`.
+
+**Dependencies:** Task 1
+**Files likely touched:** `pb_migrations/1758000016_add_session_task.js`
+**Estimated scope:** Small — 1 file
+
+---
+
+### Task 3: Task row types + PocketBase mappers
+
+**Description:** Add the `Task` row type and the record ↔ row translation layer, and add `task_id` to `Session`.
+
+**Acceptance criteria:**
+- [ ] `src/types/database.ts` gains `export type TaskStatus = "backlog" | "todo" | "in_progress" | "review" | "done"`, `export type TaskPriority = "low" | "normal" | "high" | "urgent"`, and:
+  ```ts
+  export interface Task {
+    id: string;
+    user_id: string;
+    project_id: string | null;
+    name: string;
+    description: string | null;
+    status: TaskStatus;
+    priority: TaskPriority | null;
+    estimate_minutes: number | null;
+    due_date: string | null;
+    position: number | null;
+    created_at: string;
+    updated_at: string;
+  }
+  ```
+- [ ] `TaskInsert` / `TaskUpdate` follow the `ProjectInsert` / `ProjectUpdate` pattern (`src/types/database.ts:171-174`).
+- [ ] `Session` gains `task_id: string | null`.
+- [ ] `SessionInsert` stays permissive: `task_id` must be **optional** on insert (existing call sites don't pass it yet) — `SessionInsert` becomes `Omit<Session, "id" | "created_at" | "jira_worklog_id" | "task_id"> & { jira_worklog_id?: string | null; task_id?: string | null }`.
+- [ ] `src/lib/pocketbase-mappers.ts` gains `toTaskRow(record)` and `fromTask(data)` following `toProjectRow` / `fromProject` (`src/lib/pocketbase-mappers.ts:139-166`): PB relation names `user`/`project` map to row names `user_id`/`project_id`; `defined()` drops `undefined` so partial updates never blank a field.
+- [ ] `toSessionRow` returns `task_id: str(r.task)`.
+- [ ] `fromSession` writes `task: data.task_id === undefined ? undefined : data.task_id ?? ""` — matching the existing `client` / `project` handling exactly (PB stores a null relation as `""`, not `null`).
+- [ ] `toTaskRow` maps `due_date` through `toIsoOrNull` and `position` / `estimate_minutes` through `num`.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Type check passes: `npm run typecheck` — no existing call site breaks.
+
+**Dependencies:** Tasks 1–2
+**Files likely touched:** `src/types/database.ts`, `src/lib/pocketbase-mappers.ts`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Task 4: Task server actions
+
+**Description:** Server actions for the `tasks` collection, mirroring `src/actions/projects.ts` exactly, plus the unlink-on-delete behaviour (D17).
+
+**Acceptance criteria:**
+- [ ] `src/actions/tasks.ts` follows the `src/actions/projects.ts` template in shape: `"use server"`, `getAuthedPb()`, `filterValue(userId)` in every filter, `pb.collection("tasks")`, `toTaskRow` / `fromTask` for every conversion, `getFullList` with a `sort` for `list()`, and `export { remove as delete }`.
+- [ ] `create()` overrides `user` with the authenticated `userId` server-side — a client-supplied `user_id` can never win.
+- [ ] `delete(id)` **unlinks sessions first**: list the sessions whose `task` is this id, blank their `task` relation, then delete the task. The tracked time and the session's original `name` are preserved.
+- [ ] A `move(id, status, position)` action exists for the board, or `update` covers those fields.
+- [ ] `src/actions/index.ts` gains `export * as tasksApi from "./tasks";`.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Build succeeds: `npm run build`
+- [ ] Manual check: create a task, link a session to it, delete the task — the session survives with a blank `task` and its original name.
+
+**Dependencies:** Task 3
+**Files likely touched:** `src/actions/tasks.ts`, `src/actions/index.ts`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Task 5: Wire tasks into the data context
+
+**Description:** Fetch and mutate tasks from `src/hooks/use-data.ts`, the single client data layer.
+
+**Acceptance criteria:**
+- [ ] `tasks` is fetched as an additional member of the `Promise.all` in `load()` (`src/hooks/use-data.ts:37-45`) — every table is fetched in parallel on mount.
+- [ ] `addTask`, `updateTask`, `deleteTask` follow the repo's optimistic-patch pattern: await the server action, then patch the local slice (`setTasks((prev) => ...)`).
+- [ ] `getTaskById(id)` and `getTasksByProject(projectId)` lookups are provided.
+- [ ] `tasks` and the new callbacks are exposed on the object returned by `useData()` (`src/hooks/use-data.ts:219-228`).
+- [ ] `deleteTask` also clears `task_id` on any session that referenced it in local state, so the UI never shows a dangling task.
+- [ ] The data context value is **not** restructured here (it is currently un-memoised); that is a separate follow-up noted in the plan's risk table.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Type check passes: `npm run typecheck`
+- [ ] Manual check: the app boots, `useAppData().tasks` is populated, and a task created through the context appears in the list without a full reload.
+
+**Dependencies:** Task 4
+**Files likely touched:** `src/hooks/use-data.ts`
+**Estimated scope:** Small — 1 file
+
+---
+
+### Checkpoint: Foundation
+- [ ] `npm run check` passes
+- [ ] Migrations apply cleanly on a fresh PocketBase volume
+- [ ] A task can be created, updated and deleted through the server actions
+- [ ] Review with human before proceeding
+
+---
+
+## Phase 2 — The board
+
+### Task 6: Board domain logic
+
+**Description:** A pure module with all the board's behaviour, unit-tested, following the repo's `src/domain/*` pattern.
+
+**Acceptance criteria:**
+- [ ] `src/domain/task-board.ts` exports `TASK_STATUSES: TaskStatus[]` = `["backlog","todo","in_progress","review","done"]` (D2).
+- [ ] `groupTasksByStatus(tasks, { projectId, search })` returns `Record<TaskStatus, Task[]>` — filtered by project (including an explicit "no project" bucket) and by case-insensitive name/description search, each column sorted by `position` then `created_at`.
+- [ ] `trackedSecondsByTask(sessions)` returns `Map<taskId, seconds>` summing `duration_seconds` per `task_id` (sessions with `task_id === null` are ignored).
+- [ ] `moveTask(tasks, taskId, toStatus, toIndex)` returns the new full ordering — the moved task at `toIndex` in `toStatus`, the rest shifted — and reports which tasks changed status and/or position.
+- [ ] `nextPosition(tasks, status)` returns the next free position for a column.
+- [ ] `sortTasks(tasks, sort)` supports `position`, `priority` and `due_date` (D6: overdue is **not** an automatic re-sort, but the user can sort by it).
+- [ ] All functions are pure, take explicit inputs and return new values — no mutation of the arguments.
+- [ ] `src/domain/task-board.test.ts` covers: grouping and ordering, the project filter including "no project", the search filter, tracked-time rollup, `moveTask` for a move within a column / across columns / to the end, and `nextPosition`.
+
+**Verification:**
+- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/task-board.test.ts`)
+- [ ] Type check passes: `npm run typecheck`
+
+**Dependencies:** Task 3
+**Files likely touched:** `src/domain/task-board.ts`, `src/domain/task-board.test.ts`
+**Estimated scope:** Medium — 2 files
+
+---
+
+### Task 7: Task dialog, board UI, route, nav, i18n
+
+**Description:** The visible board: five columns of task cards, a create/edit dialog, and the `/app/tasks` route.
+
+**Acceptance criteria:**
+- [ ] `src/app/app/tasks/page.tsx` follows the 5-line route → shared-component pattern used by every other section (`src/app/app/projects/page.tsx`).
+- [ ] `src/components/tasks/task-board.tsx` renders one column per status, each with a header (title, count, total tracked time) and a drop target.
+- [ ] `src/components/tasks/task-card.tsx` shows the task title, project chip, priority dot, tracked time (from `trackedSecondsByTask`), estimate, due date (red when overdue), and a "Move to" menu.
+- [ ] `src/components/tasks/task-dialog.tsx` creates and edits a task: title, description, project (including "No project"), status, priority, estimate, due date. It uses the existing `Dialog`, `FormField`, `Input`, `Select` and `Button` primitives (`src/components/ui/`).
+- [ ] The board has a **project filter including "No project"**, a **search field**, a **sort** (position / priority / due date) and a **"New task"** button (D14).
+- [ ] The board's "New task" dialog defaults to status `todo` (D10 applies only to the timer's create row).
+- [ ] `src/components/layout/app-rail.tsx` gains a nav entry for `/app/tasks` (a `lucide-react` kanban icon — verify the exact export exists in the pinned version, e.g. `SquareKanban`).
+- [ ] New i18n keys are added to `src/i18n/app.ts` in **all three** locale blocks (`en`, `uk`, `ru`) — `sidebar.tasks`, `tasks.*` (title, new, edit, delete, empty, emptyColumn, searchPlaceholder, filterProject, allProjects, noProject, name, description, status, priority, dueDate, estimate, tracked, startTimer, moveTo, noTask, createTask, column titles, deleteConfirm, toasts).
+- [ ] New keys are **not** added to `src/i18n/dashboard.ts` — `getAppTranslations` merges `app.ts` then `dashboard.ts` and `dashboard.ts` wins on collisions (`src/i18n/app.ts:1075-1084`).
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Type check passes: `npm run typecheck`
+- [ ] Lint passes: `npm run lint`
+- [ ] Manual check: `/app/tasks` renders five columns; a task can be created, edited and deleted; the nav entry highlights when the route is active; switching language to uk and ru shows translated labels with no raw keys.
+
+**Dependencies:** Tasks 5, 6
+**Files likely touched:** `src/app/app/tasks/page.tsx`, `src/components/tasks/task-board.tsx`, `src/components/tasks/task-column.tsx`, `src/components/tasks/task-card.tsx`, `src/components/tasks/task-dialog.tsx`, `src/components/layout/app-rail.tsx`, `src/i18n/app.ts`
+**Estimated scope:** Large — 7 files
+
+---
+
+### Task 8: Move tasks between columns
+
+**Description:** Persist status and ordering when a task moves, with a keyboard/screen-reader path that does not require dragging.
+
+**Acceptance criteria:**
+- [ ] Every task card offers a "Move to" action listing the other columns and left/right reorder within the current column — the board is fully operable without dragging (D15).
+- [ ] Moving a task updates `status` and the `position` of every task whose position shifted, and persists via the server action.
+- [ ] The move is applied **optimistically** (local state first, server call after) and rolled back with an error toast if the server call fails — deliberately different from the repo's await-then-patch pattern, because a drag must feel instant. The deviation is documented in the code.
+- [ ] Positions are renumbered deterministically (0..n-1 within a column) so ordering never depends on tie-breaks.
+- [ ] Moving a task to "done" does not delete it and does not touch any linked sessions.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Manual check: move a task between columns, reload the page, confirm the column and ordering persisted; simulate a failed request and confirm the task snaps back with an error toast.
+
+**Dependencies:** Tasks 6, 7
+**Files likely touched:** `src/components/tasks/task-card.tsx`, `src/components/tasks/task-board.tsx`, `src/hooks/use-data.ts`
+**Estimated scope:** Medium — 3 files
+
+---
+
+### Checkpoint: Board
+- [ ] A task can be created, edited, moved and deleted from `/app/tasks`
+- [ ] The board is usable with keyboard only
+- [ ] Review with human before proceeding
+
+---
+
+## Phase 3 — Drag & drop
+
+### Task 9: `@dnd-kit` board drag & drop
+
+**Description:** Pointer drag between columns and reorder within a column.
+
+**Acceptance criteria:**
+- [ ] `@dnd-kit/core` and `@dnd-kit/sortable` are added to `package.json` dependencies.
+- [ ] Each column is a droppable; each card is a sortable item.
+- [ ] The `KeyboardSensor` with `sortableKeyboardCoordinates` is registered, so the board is keyboard-draggable.
+- [ ] Dropping a card in another column changes its status and persists it (Task 8's persistence path is reused, not duplicated).
+- [ ] The drag overlay renders a copy of the card so the original stays in place while dragging.
+- [ ] The "Move to" menu from Task 8 still works and is the documented primary path.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Build succeeds: `npm run build`
+- [ ] Manual check: drag a card between columns and within a column; drag with the keyboard (Space to lift, arrows to move, Space to drop); confirm both persist across a reload.
+
+**Dependencies:** Task 8
+**Files likely touched:** `package.json`, `src/components/tasks/task-board.tsx`, `src/components/tasks/task-column.tsx`, `src/components/tasks/task-card.tsx`
+**Estimated scope:** Medium — 4 files
+
+---
+
+### Checkpoint: Drag & drop
+- [ ] Pointer drag, keyboard drag and the no-drag path all work
+- [ ] Review with human before proceeding
+
+---
+
+## Phase 4 — Time tracked against a task
+
+### Task 10: Persist the running task; `buildSession` writes `task_id`
+
+**Description:** The tracker gains a task selection that survives a reload and lands on the saved session.
+
+**Acceptance criteria:**
+- [ ] `src/hooks/use-timer.ts` adds `timerTaskId: string | null` to the `PersistedTimer` interface, to the localStorage blob (`"logr.timer"`), and to `readPersistedTimer()`'s parse — the running task survives a reload.
+- [ ] `src/contexts/tracker-context.tsx` consumes `timerTaskId` / `setTimerTaskId` from `useAppData()` and exposes `taskId` / `setTaskId` on the memoised context value (and in its dependency array).
+- [ ] `setTaskId` behaves like `setProjectId`: while the timer runs it **splits** the session (D12) and applies D8 (the task's project wins).
+- [ ] `src/domain/tracking.ts` — `buildSession(...)` accepts the selected task and sets `task_id: task?.id ?? null`; `name` is the task's title when a task is selected (D16 snapshot), otherwise the trimmed free text, otherwise `"Untitled"`.
+- [ ] A session has a task **XOR** free text (D7) — `buildSession` never writes both a task and a free-text name.
+- [ ] `stop()` (`src/contexts/tracker-context.tsx:55-77`) saves the session with the task, and the failure path restores the timer **including** the task selection — no tracked time or task link is lost.
+- [ ] `selectProject()` (`:85-110`) splits the run into two sessions when the project changes mid-run, and **both halves carry the same task id**.
+- [ ] `logSession(...)` accepts an optional task id.
+- [ ] `src/contexts/tracker-context.test.tsx` — the `useAppData` fake is extended with `timerTaskId` / `setTimerTaskId` (the existing fake at `:23-39` would otherwise break), and a new test asserts that stopping the timer with a task selected saves `task_id` and `name === task.name`.
+
+**Verification:**
+- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/contexts/tracker-context.test.tsx`)
+- [ ] Type check passes: `npm run typecheck`
+- [ ] Manual check: pick a task, start the timer, reload the page, stop it — the saved session has the right `task_id` and the right name.
+
+**Dependencies:** Task 3
+**Files likely touched:** `src/hooks/use-timer.ts`, `src/contexts/tracker-context.tsx`, `src/domain/tracking.ts`, `src/contexts/tracker-context.test.tsx`
+**Estimated scope:** Medium — 4 files
+
+---
+
+### Task 11: `TaskPicker` combobox component
+
+**Description:** A reusable, accessible combobox for choosing — and optionally creating — a task (D9).
+
+**Acceptance criteria:**
+- [ ] `src/components/shared/task-picker.tsx` exports a `TaskPicker` with props `{ value: string | null; onChange: (taskId: string | null, name: string) => void; onCreate?: (name: string) => Promise<void> | void; projectId?: string | null; allowCreate?: boolean; placeholder?: string }`.
+- [ ] It lists the user's tasks with their project chip and status; when `projectId` is given it filters to that project, and it also offers the **"No project"** bucket.
+- [ ] Typing filters the list; the list is keyboard navigable (Up/Down/Enter/Escape) and exposes the combobox ARIA pattern (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`, `role="listbox"` / `role="option"`).
+- [ ] With `allowCreate`, an explicit **"Create task «X»"** row is offered when no exact title match exists — creation is always a deliberate action, never a side effect of typing (D9).
+- [ ] It follows the visual language of `src/components/shared/project-picker.tsx` and the app's existing popover styling (`.app-pop-in`, `.app-portal`, `bg-popover`, `shadow-dropdown`).
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Type check passes: `npm run typecheck`
+- [ ] Manual check: the picker opens, filters as you type, is fully keyboard operable, and creates a task only when the create row is chosen.
+
+**Dependencies:** Tasks 5, 7
+**Files likely touched:** `src/components/shared/task-picker.tsx`
+**Estimated scope:** Medium — 1 file (new component, several states)
+
+---
+
+### Task 12: Title-bar timer uses the task picker
+
+**Description:** Replace the raw free-text input in the header with the task picker, so the timer is always associated with a task (D9, D10).
+
+**Acceptance criteria:**
+- [ ] `src/components/layout/app-header.tsx` — the `<input>` at `:54-63` becomes a `TaskPicker` bound to `tracker.taskId` / `tracker.setTaskId`.
+- [ ] Selecting the **"Create task «X»"** row creates the task with `status: "in_progress"`, sets it as the running task, and **starts the timer** (D10).
+- [ ] A session has a task **XOR** text (D7): once a task is attached the text is locked — the picker shows the task title and there is a "remove task" affordance that returns to free text (D7).
+- [ ] Enter still starts the timer when it is not running.
+- [ ] The live title shown in the calendar (`src/components/calendar/calendar-screen.tsx:250`) shows the selected task's name when one is selected, falling back to the typed description.
+- [ ] The `useSessionSuggestion` project-guessing popover still works alongside the picker.
+- [ ] The header does **not** add a per-second re-render — the clock readout keeps reading `tracker.seconds` in its own leaf component (it already does).
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Manual check: pick a task in the header, start the timer, watch the calendar block and the live clock, stop it, confirm the session is linked to the task; create a task from the picker and confirm the timer starts on it and the card lands in In Progress.
+
+**Dependencies:** Tasks 10, 11
+**Files likely touched:** `src/components/layout/app-header.tsx`, `src/components/calendar/calendar-screen.tsx`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Task 13: Manual entry + session form use the picker; sessions filter by task id
+
+**Description:** Every other place a session is created or filtered by "task" becomes task-aware.
+
+**Acceptance criteria:**
+- [ ] `src/components/shared/session-entry-form.tsx` — the "Task" field (`:46-48`) becomes a `TaskPicker`; `EntryValues` gains `task_id`, and `valuesOf(session)` returns the session's `task_id`.
+- [ ] A session edited here follows D7: with a task attached the free text is locked; the user can remove the association or attach a different task.
+- [ ] `src/components/shared/sessions-list.tsx` — `saveNew` / `saveEdit` write `task_id`; the `?task=` filter matches on **task id** (`:36-53`).
+- [ ] Backwards compatibility (D22): if the `?task=` value is not a known task id, fall back to matching `session.name`, so links shared before this change keep working.
+- [ ] `src/components/dashboard/manual-entry-dialog.tsx` — the "Task" field (`:63-65`) becomes a `TaskPicker`; `onSave` passes the task id through to `tracker.logSession(...)`. (Here, creating a task must **not** start the timer — D10 applies only to the header picker.)
+- [ ] `src/components/shared/session-edit-dialog.tsx` — matching a session for quick edit uses `task_id` rather than the task name string equality (`:25-28`), falling back to the project + name match for legacy rows.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Type check passes: `npm run typecheck`
+- [ ] Manual check: create a session from the sessions list and from the manual-entry dialog with a task selected; filter the sessions list by `?task=<taskId>`; open an old `?task=Some%20Name` link and confirm it still filters.
+
+**Dependencies:** Tasks 10, 11
+**Files likely touched:** `src/components/shared/session-entry-form.tsx`, `src/components/shared/sessions-list.tsx`, `src/components/dashboard/manual-entry-dialog.tsx`, `src/components/shared/session-edit-dialog.tsx`
+**Estimated scope:** Medium — 4 files
+
+---
+
+### Checkpoint: Tracking
+- [ ] Starting the timer on a task and stopping saves the correct `task_id`
+- [ ] Manual entries can be linked to a task
+- [ ] The task survives a page reload while the timer runs
+- [ ] Review with human before proceeding
+
+---
+
+## Phase 5 — Tasks in the report
+
+### Task 14: `report-share` — task breakdown, `taskName`, v2 payload with v1 compat
+
+**Description:** Extend the shared-report payload so tasks appear in the report (D18, D19).
+
+**Acceptance criteria:**
+- [ ] `SharedReportPayload` gains `topTasks: ReportBreakdownItem[]`; `SharedReportSessionItem` gains `taskId?: string` and `taskName?: string`.
+- [ ] `createReportSummary` accepts `tasks` and `getTaskById` (both optional, defaulting to empty) and builds `topTasks` with the same `buildBreakdown` helper used for projects and clients, bucketing sessions with no task under a `noTaskLabel` (default "No task").
+- [ ] The payload `version` becomes `2`; `decodeSharedReport` accepts **both** `1` and `2` so links shared before this change still render — a v1 payload yields `topTasks: []` and no `taskName` (D19).
+- [ ] `taskName` is emitted only when it differs from the session's `name` — the payload is base64 JSON in a URL query string and is already near length limits.
+- [ ] The task breakdown resolves the **live** task name (D16), so renaming a task updates the report.
+- [ ] `generateCSV` gains a `Task` column, with `escapeCSVField` applied to it.
+- [ ] `src/domain/report-share.test.ts` gains: a task-breakdown test (sessions linked to different tasks are bucketed and sorted by duration), a "no task" bucket test, a **v1 payload decode test** using a hand-written v1 object to prove old links still work, and a CSV test asserting the Task column.
+
+**Verification:**
+- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/report-share.test.ts`)
+- [ ] Type check passes: `npm run typecheck`
+
+**Dependencies:** Task 3
+**Files likely touched:** `src/domain/report-share.ts`, `src/domain/report-share.test.ts`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Task 15: Shared report page shows the task breakdown
+
+**Description:** The public `/share/report` page renders tasks (D18).
+
+**Acceptance criteria:**
+- [ ] `src/app/share/report/page.tsx` renders a third `BreakdownList` for `payload.topTasks`, titled with the new `reports.byTask` i18n key.
+- [ ] Each work-log entry shows the task name when the session has one (`taskName ?? name`).
+- [ ] A v1 payload (no `topTasks`) renders without error — the breakdown list is hidden when the payload version is 1 or the list is empty.
+- [ ] The page stays under `/share/*`, so it inherits `robots: { index: false }` from `src/app/share/layout.tsx`.
+- [ ] New i18n keys (`reports.byTask`, `reports.noTask`) are added to `src/i18n/app.ts` in all three locales.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Build succeeds: `npm run build`
+- [ ] Manual check: generate a report link with tasks tracked, open it in a private window, confirm the task breakdown and per-row task names render; open an old (v1) link and confirm it still renders.
+
+**Dependencies:** Task 14
+**Files likely touched:** `src/app/share/report/page.tsx`, `src/i18n/app.ts`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Task 16: Reports list + billable widget pass tasks in; CSV gains a Task column
+
+**Description:** Both `createReportSummary` call sites supply the task data, and the CSV export is wired up (D18).
+
+**Acceptance criteria:**
+- [ ] `src/components/shared/reports-list.tsx` passes `tasks` and `getTaskById` into `createReportSummary`.
+- [ ] `src/components/dashboard/widgets/billable-hours.tsx` (the second call site, `:79-90`) does the same.
+- [ ] The CSV export is reachable from the UI: a download button that calls the existing `generateCSV(report)` (`src/domain/report-share.ts:220`), produces a `Blob`, and downloads it. The i18n key `reports.csvExported` already exists — verify it and reuse it rather than adding a duplicate.
+- [ ] The report payload's `noTaskLabel` is passed from i18n rather than hard-coded English.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Build succeeds: `npm run build`
+- [ ] Manual check: from `/app/reports`, generate a link and download a CSV; open the CSV and confirm the Task column is present and the durations still reconcile with the totals.
+
+**Dependencies:** Tasks 14, 15
+**Files likely touched:** `src/components/shared/reports-list.tsx`, `src/components/dashboard/widgets/billable-hours.tsx`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Checkpoint: Report
+- [ ] A shared report link and a CSV export both list tasks
+- [ ] Old (v1) shared links still render
+- [ ] Review with human before proceeding
+
+---
+
+## Phase 6 — Dashboard + remaining surfaces
+
+### Task 17: Dashboard "Projects & tasks" widget uses real tasks
+
+**Description:** The dashboard widget stops deriving tasks from free-text names (D20).
+
+**Acceptance criteria:**
+- [ ] `src/domain/dashboard-metrics.ts` — `projectsView(sessions, projects)` (`:203-236`) no longer groups sessions by `name`; it groups by `task_id` and uses the real task list. `MetricsInput` gains `tasks`.
+- [ ] Sessions with no task are still shown (bucketed as "No task") so the widget does not silently lose history.
+- [ ] `src/contexts/dashboard-context.tsx` passes `tasks` into `computeMetrics` and adds it to the `useMemo` dependency list.
+- [ ] `src/components/dashboard/widgets/projects-tasks.tsx` renders the real task names and keeps working when the board is empty (the empty-state CTA at `:107-118` starts the timer — it must not silently attach a task).
+- [ ] `src/domain/dashboard-metrics.test.ts` is updated for the new grouping.
+
+**Verification:**
+- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/dashboard-metrics.test.ts`)
+- [ ] Manual check: the overview widget lists the real tasks with their tracked time, and the empty state still starts the timer.
+
+**Dependencies:** Tasks 5, 14
+**Files likely touched:** `src/domain/dashboard-metrics.ts`, `src/domain/dashboard-metrics.test.ts`, `src/contexts/dashboard-context.tsx`, `src/components/dashboard/widgets/projects-tasks.tsx`
+**Estimated scope:** Medium — 4 files
+
+---
+
+### Task 18: Session edit dialog / calendar dialog match by task id
+
+**Description:** The two remaining session-editing surfaces become task-aware.
+
+**Acceptance criteria:**
+- [ ] `src/components/shared/session-edit-dialog.tsx` selects the session by `task_id` when opened from a task row, falling back to the project + name match for legacy rows.
+- [ ] `src/components/calendar/session-dialog.tsx` writes `task_id` alongside `name` when a session is edited, and can open a task picker.
+- [ ] `src/components/shared/project-detail.tsx` (the project page's session history) is reviewed for consistency — either it shows tasks or it deliberately does not; the decision is recorded in a comment.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Type check passes: `npm run typecheck`
+- [ ] Manual check: click a session block in the calendar and edit it with a task selected; confirm the link is saved.
+
+**Dependencies:** Tasks 11, 13
+**Files likely touched:** `src/components/shared/session-edit-dialog.tsx`, `src/components/calendar/session-dialog.tsx`, `src/components/shared/project-detail.tsx`
+**Estimated scope:** Small — 3 files
+
+---
+
+### Checkpoint: Complete
+- [ ] `npm run check` passes
+- [ ] All acceptance criteria met
+- [ ] Ready for review
+
+---
+
+## Phase 7 — Optional extensions
+
+### Task 19: CSV import links/creates tasks
+
+**Acceptance criteria:**
+- [ ] `src/components/dashboard/import-dialog.tsx` — the `Description` column can create or link a task instead of writing a bare `name`.
+- [ ] Import stays idempotent: the existing dedup key (`startedAt|durationSeconds|name`) is unchanged, and re-running an import does not create duplicate tasks.
+- [ ] Importing a CSV without a task column still works exactly as today.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Manual check: import a CSV twice and confirm no duplicate tasks and no duplicate sessions.
+
+**Dependencies:** Tasks 5, 11
+**Files likely touched:** `src/components/dashboard/import-dialog.tsx`
+**Estimated scope:** Small — 1 file
+
+---
+
+### Task 20: Jira sync links worklogs to a task per issue key
+
+**Acceptance criteria:**
+- [ ] `src/domain/jira-sync.ts` creates or reuses one task per Jira issue key when importing worklogs, and writes `task_id` on the created sessions.
+- [ ] The task is named after the issue (`KEY summary`) and sits in the project's column.
+- [ ] Re-running the sync does not create a second task for the same issue key.
+
+**Verification:**
+- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/jira-sync.test.ts`)
+- [ ] Manual check: sync the same issue twice and confirm one task and no duplicated time.
+
+**Dependencies:** Tasks 5, 11
+**Files likely touched:** `src/domain/jira-sync.ts`, `src/domain/jira-sync.test.ts`
+**Estimated scope:** Small — 2 files
+
+---
+
+### Task 21: Opt-in backfill of legacy sessions into tasks (D21)
+
+**Acceptance criteria:**
+- [ ] `pb_migrations/1758000017_backfill_tasks_from_sessions.js` groups each user's sessions by `(project_id, name)`, creates one task per group, and links the sessions to it.
+- [ ] Sessions with an empty `name` are skipped; sessions with no project group under the "No project" bucket.
+- [ ] The migration is **idempotent** — re-running it creates no duplicate tasks (guard on an existing task with the same user + project + name).
+- [ ] The `down` step is a no-op (it cannot un-link sessions safely) — same pattern as `1758000014_make_legacy_id_optional.js`.
+- [ ] It is a **separate, optional** migration that can be deleted from the folder before deploying if the user prefers not to backfill.
+
+**Verification:**
+- [ ] Tests pass: `npm test`
+- [ ] Manual check: on a copy of a production-like database, apply the migration and confirm the task count equals the number of distinct `(project, name)` groups and every legacy session now has a `task_id`.
+
+**Dependencies:** Tasks 1, 2, 3
+**Files likely touched:** `pb_migrations/1758000017_backfill_tasks_from_sessions.js`
+**Estimated scope:** Medium — 1 file

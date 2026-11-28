@@ -3,14 +3,15 @@ import { useAuth } from "@/contexts/auth-context";
 import { useTimer } from "@/hooks/use-timer";
 import {
   settingsApi, clientsApi, projectsApi, sessionsApi,
-  invoicesApi, invoiceItemsApi, activitiesApi,
+  invoicesApi, invoiceItemsApi, activitiesApi, tasksApi,
 } from "@/actions";
 import type {
   UserSettings, Client, Project, Session, Invoice, InvoiceItem,
-  Activity,
+  Activity, Task,
   ClientInsert, ClientUpdate, ProjectInsert, ProjectUpdate,
   SessionInsert, SessionUpdate, InvoiceInsert, InvoiceUpdate,
   InvoiceItemInsert, ActivityInsert, UserSettingsUpdate,
+  TaskInsert, TaskUpdate,
 } from "@/types/database";
 
 export function useData() {
@@ -25,6 +26,7 @@ export function useData() {
   const [invoiceItems, setInvoiceItems] = useState<Map<string, InvoiceItem[]>>(new Map());
   const [billedSessionIds, setBilledSessionIds] = useState<Set<string>>(new Set());
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -34,7 +36,7 @@ export function useData() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [s, cl, pr, se, inv, billed, act] = await Promise.all([
+      const [s, cl, pr, se, inv, billed, act, tk] = await Promise.all([
         settingsApi.get(),
         clientsApi.list(),
         projectsApi.list(),
@@ -42,6 +44,7 @@ export function useData() {
         invoicesApi.list(),
         invoiceItemsApi.listBilledSessionIds(),
         activitiesApi.list(),
+        tasksApi.list(),
       ]);
       setSettings(s);
       setClients(cl);
@@ -50,6 +53,7 @@ export function useData() {
       setInvoices(inv);
       setBilledSessionIds(new Set(billed));
       setActivities(act);
+      setTasks(tk);
     } catch (err) {
       console.error("Failed to load data:", err);
       setLoadError(err instanceof Error ? err.message : "An unexpected error occurred.");
@@ -207,11 +211,39 @@ export function useData() {
     await activitiesApi.delete(id);
     setActivities((prev) => prev.filter((a) => a.id !== id));
   }, []);
+  // ── Tasks ──
+  const addTask = useCallback(async (data: Omit<TaskInsert, "user_id">) => {
+    const created = await tasksApi.create({ ...data, user_id: userId });
+    setTasks((prev) => [created, ...prev]);
+    return created;
+  }, [userId]);
+
+  const updateTask = useCallback(async (id: string, data: TaskUpdate) => {
+    const updated = await tasksApi.update(id, data);
+    setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
+    return updated;
+  }, []);
+
+  const deleteTask = useCallback(async (id: string) => {
+    await tasksApi.delete(id);
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+    // The action unlinks the sessions server-side; drop the link here too so
+    // the UI never shows a task that no longer exists.
+    setSessions((prev) =>
+      prev.map((s) => (s.task_id === id ? { ...s, task_id: null } : s)),
+    );
+  }, []);
 
   // ── Lookups ──
+
   const getProjectById = useCallback((id: string | null) => projects.find((p) => p.id === id), [projects]);
   const getClientById = useCallback((id: string | null) => clients.find((c) => c.id === id), [clients]);
   const getActivitiesByClient = useCallback((id: string | null) => activities.filter((a) => a.client_id === id), [activities]);
+  const getTaskById = useCallback((id: string | null) => tasks.find((t) => t.id === id), [tasks]);
+  const getTasksByProject = useCallback(
+    (id: string | null) => tasks.filter((t) => (t.project_id ?? null) === id),
+    [tasks],
+  );
 
   // ── Timer (persisted to localStorage so it survives reloads) ──
   const timer = useTimer();
@@ -224,6 +256,7 @@ export function useData() {
     sessions, addSession, addSessionsBulk, updateSession, deleteSession,
     invoices, addInvoice, updateInvoice, updateInvoiceWithItems, deleteInvoice, getInvoiceItems, billedSessionIds,
     activities, addActivity, deleteActivity, getActivitiesByClient,
+    tasks, addTask, updateTask, deleteTask, getTaskById, getTasksByProject,
     ...timer,
   };
 }

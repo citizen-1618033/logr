@@ -7,6 +7,9 @@ export type ProjectStatus = "active" | "paused" | "completed" | "cancelled";
 export type ActivityType = "call" | "email" | "meeting" | "note" | "payment";
 export type ClientType = "client" | "employer";
 export type SalaryPeriod = "hourly" | "monthly" | "annual";
+/** The kanban columns, in board order. */
+export type TaskStatus = "backlog" | "todo" | "in_progress" | "review" | "done";
+export type TaskPriority = "low" | "normal" | "high" | "urgent";
 
 // ── Row types (match DB columns 1:1) ──
 
@@ -65,6 +68,8 @@ export interface Session {
   user_id: string;
   client_id: string | null;
   project_id: string | null;
+  /** Free-text label. When the session is linked to a task this holds a
+   *  snapshot of the task's title at save time. */
   name: string;
   notes: string | null;
   tags: string[];
@@ -74,6 +79,8 @@ export interface Session {
   billing_type: BillingType;
   payment_status: PaymentStatus;
   jira_worklog_id: string | null;
+  /** The task this time was tracked against. Null for ad-hoc entries. */
+  task_id: string | null;
   created_at: string;
 }
 
@@ -154,6 +161,24 @@ export interface Activity {
   created_at: string;
 }
 
+/** A unit of work on the kanban board. Time entries point at it through
+ *  `sessions.task`; the project is optional because "No project" is a real
+ *  bucket rather than an error state. */
+export interface Task {
+  id: string;
+  user_id: string;
+  project_id: string | null;
+  name: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority | null;
+  estimate_minutes: number | null;
+  due_date: string | null;
+  position: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
 // ── Insert types (omit server-generated fields) ──
 
 export type UserSettingsInsert = Omit<UserSettings, "id" | "created_at" | "updated_at">;
@@ -173,8 +198,9 @@ export type ProjectInsert = Omit<Project, "id" | "created_at" | "jira_avatar_url
 };
 export type ProjectUpdate = Partial<Omit<Project, "id" | "user_id" | "created_at">>;
 
-export type SessionInsert = Omit<Session, "id" | "created_at" | "jira_worklog_id"> & {
+export type SessionInsert = Omit<Session, "id" | "created_at" | "jira_worklog_id" | "task_id"> & {
   jira_worklog_id?: string | null;
+  task_id?: string | null;
 };
 export type SessionUpdate = Partial<Omit<Session, "id" | "user_id" | "created_at">>;
 
@@ -185,5 +211,8 @@ export type InvoiceItemInsert = Omit<InvoiceItem, "id">;
 export type InvoiceItemUpdate = Partial<Omit<InvoiceItem, "id" | "invoice_id">>;
 
 export type ActivityInsert = Omit<Activity, "id" | "created_at">;
+
+export type TaskInsert = Omit<Task, "id" | "created_at" | "updated_at">;
+export type TaskUpdate = Partial<Omit<Task, "id" | "user_id" | "created_at" | "updated_at">>;
 
 

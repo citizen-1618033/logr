@@ -7,9 +7,10 @@ import type {
   Invoice, InvoiceInsert, InvoiceUpdate,
   InvoiceItem, InvoiceItemInsert, InvoiceItemUpdate,
   Activity, ActivityInsert,
+  Task, TaskInsert, TaskUpdate,
   JiraConnection, JiraProjectMapping, JiraProjectMappingInput,
   BillingType, PaymentStatus, InvoiceStatus, ProjectStatus, ActivityType,
-  ClientType, SalaryPeriod,
+  ClientType, SalaryPeriod, TaskStatus, TaskPriority,
 } from "@/types/database";
 
 // Translation layer between PocketBase records and the row shapes the rest of
@@ -182,6 +183,7 @@ export function toSessionRow(r: RecordModel): Session {
     billing_type: (str(r.billing_type) ?? "hourly") as BillingType,
     payment_status: (str(r.payment_status) ?? "unpaid") as PaymentStatus,
     jira_worklog_id: str(r.jira_worklog_id),
+    task_id: str(r.task),
     created_at: createdAt(r),
   };
 }
@@ -201,6 +203,41 @@ export function fromSession(data: SessionInsert | SessionUpdate): Record<string,
     billing_type: data.billing_type,
     payment_status: data.payment_status,
     jira_worklog_id: data.jira_worklog_id === undefined ? undefined : data.jira_worklog_id ?? "",
+    task: data.task_id === undefined ? undefined : data.task_id ?? "",
+  });
+}
+
+// ── Tasks ──
+
+export function toTaskRow(r: RecordModel): Task {
+  return {
+    id: r.id,
+    user_id: r.user as string,
+    project_id: str(r.project),
+    name: (str(r.name) ?? ""),
+    description: str(r.description),
+    status: (str(r.status) ?? "todo") as TaskStatus,
+    priority: str(r.priority) as TaskPriority | null,
+    estimate_minutes: num(r.estimate_minutes),
+    due_date: toIsoOrNull(r.due_date),
+    position: num(r.position),
+    created_at: createdAt(r),
+    updated_at: updatedAt(r),
+  };
+}
+
+export function fromTask(data: TaskInsert | TaskUpdate): Record<string, unknown> {
+  const insert = data as Partial<TaskInsert>;
+  return defined({
+    user: insert.user_id,
+    project: data.project_id === undefined ? undefined : data.project_id ?? "",
+    name: data.name,
+    description: data.description,
+    status: data.status,
+    priority: data.priority === undefined ? undefined : data.priority ?? "",
+    estimate_minutes: data.estimate_minutes,
+    due_date: data.due_date,
+    position: data.position,
   });
 }
 
