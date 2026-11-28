@@ -13,12 +13,15 @@ checkpoints inside it.
 
 ## Progress log
 
-- **Done:** Tasks 1–10. Commits: `77511dc` (Phase 1 data foundation),
+- **Done:** Tasks 1–18. Commits: `77511dc` (Phase 1 data foundation),
   `0199ae6` (Task 6, board domain), `a1ae914` (Tasks 7+8, the board at
-  `/app/tasks`), `ff9e710` (Task 10, tracker + board timer) and `25f3463`
-  (Task 9, drag & drop).
-- **Next:** Tasks 11–13 (the `TaskPicker` and every session-creating
-  surface), then 14–18 (report, dashboard), then 19–21 (optional).
+  `/app/tasks`), `ff9e710` (Task 10, tracker + board timer), `25f3463`
+  (Task 9, drag & drop), `765b00a` (Task 11, the `TaskPicker`), `aafd649`
+  (Task 12, the title bar), `afe0c1f` (Task 13, task-linked entries),
+  `41b19d4` and `ebbb985` (Tasks 14–16, the report), `2b588c8` (Task 17, the
+  dashboard widget) and `fdfd161` (Task 18, the calendar dialog).
+- **Next:** Tasks 19–21 (optional): the CSV import links tasks, the Jira sync
+  links worklogs to a task, and the opt-in backfill links legacy sessions.
 - **Residual, deliberately not fixed yet:** `useData()` returns a new object on
   every render, so `useAppData()` consumers (the board included) still re-render
   once a second while the timer runs. The plan defers memoisng the data context
@@ -391,20 +394,37 @@ checkpoints inside it.
 **Description:** A reusable, accessible combobox for choosing — and optionally creating — a task (D9).
 
 **Acceptance criteria:**
-- [ ] `src/components/shared/task-picker.tsx` exports a `TaskPicker` with props `{ value: string | null; onChange: (taskId: string | null, name: string) => void; onCreate?: (name: string) => Promise<void> | void; projectId?: string | null; allowCreate?: boolean; placeholder?: string }`.
-- [ ] It lists the user's tasks with their project chip and status; when `projectId` is given it filters to that project, and it also offers the **"No project"** bucket.
-- [ ] Typing filters the list; the list is keyboard navigable (Up/Down/Enter/Escape) and exposes the combobox ARIA pattern (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`, `role="listbox"` / `role="option"`).
-- [ ] With `allowCreate`, an explicit **"Create task «X»"** row is offered when no exact title match exists — creation is always a deliberate action, never a side effect of typing (D9).
-- [ ] It follows the visual language of `src/components/shared/project-picker.tsx` and the app's existing popover styling (`.app-pop-in`, `.app-portal`, `bg-popover`, `shadow-dropdown`).
+- [x] `src/components/shared/task-picker.tsx` exports a `TaskPicker` with props `{ value: string | null; onChange: (taskId: string | null, name: string) => void; onCreate?: (name: string) => Promise<void> | void; projectId?: string | null; allowCreate?: boolean; placeholder?: string }`.
+- [x] It lists the user's tasks with their project chip and status; when `projectId` is given it filters to that project, and it also offers the **"No project"** bucket.
+- [x] Typing filters the list; the list is keyboard navigable (Up/Down/Enter/Escape) and exposes the combobox ARIA pattern (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`, `role="listbox"` / `role="option"`).
+- [x] With `allowCreate`, an explicit **"Create task «X»"** row is offered when no exact title match exists — creation is always a deliberate action, never a side effect of typing (D9).
+- [x] It follows the visual language of `src/components/shared/project-picker.tsx` and the app's existing popover styling (`.app-pop-in`, `.app-portal`, `bg-popover`, `shadow-dropdown`).
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Type check passes: `npm run typecheck`
-- [ ] Manual check: the picker opens, filters as you type, is fully keyboard operable, and creates a task only when the create row is chosen.
+- [x] Tests pass: `npm test`
+- [x] Type check passes: `npm run typecheck`
+- [x] Manual check: the picker opens, filters as you type, is fully keyboard operable, and creates a task only when the create row is chosen.
 
 **Dependencies:** Tasks 5, 7
 **Files likely touched:** `src/components/shared/task-picker.tsx`
 **Estimated scope:** Medium — 1 file (new component, several states)
+
+**Notes from the implementation:**
+- The rules live in `src/domain/task-picker.ts` (filtering, ordering, when
+  the "create" row belongs on the list) and are unit-tested; the component
+  is a thin layer over them.
+- **The field holds three things in turn.** It shows what the user typed,
+  else the attached task's title, else the text the caller owns. The list is
+  only filtered by the typed text — an untouched field offers every task,
+  not the one task whose title it happens to show.
+- **Typing over a task's title is a search, not an edit.** The first
+  keystroke replaces the title (the field selects its text on focus), so a
+  task can be swapped without removing it first. The caller's text is left
+  alone while a task is attached — that is what keeps a session's task and
+  its free text from both being set (D7).
+- The create row needs `allowCreate` **and** an `onCreate` handler; the
+  handler is read through a ref, so a caller that passes a new function on
+  every render does not rebuild the list on every tick.
 
 ---
 
@@ -413,21 +433,32 @@ checkpoints inside it.
 **Description:** Replace the raw free-text input in the header with the task picker, so the timer is always associated with a task (D9, D10).
 
 **Acceptance criteria:**
-- [ ] `src/components/layout/app-header.tsx` — the `<input>` at `:54-63` becomes a `TaskPicker` bound to `tracker.taskId` / `tracker.setTaskId`.
-- [ ] Selecting the **"Create task «X»"** row creates the task with `status: "in_progress"`, sets it as the running task, and **starts the timer** (D10).
-- [ ] A session has a task **XOR** text (D7): once a task is attached the text is locked — the picker shows the task title and there is a "remove task" affordance that returns to free text (D7).
-- [ ] Enter still starts the timer when it is not running.
-- [ ] The live title shown in the calendar (`src/components/calendar/calendar-screen.tsx:250`) shows the selected task's name when one is selected, falling back to the typed description.
-- [ ] The `useSessionSuggestion` project-guessing popover still works alongside the picker.
-- [ ] The header does **not** add a per-second re-render — the clock readout keeps reading `tracker.seconds` in its own leaf component (it already does).
+- [x] `src/components/layout/app-header.tsx` — the `<input>` at `:54-63` becomes a `TaskPicker` bound to `tracker.taskId` / `tracker.setTaskId`.
+- [x] Selecting the **"Create task «X»"** row creates the task with `status: "in_progress"`, sets it as the running task, and **starts the timer** (D10).
+- [x] A session has a task **XOR** text (D7): once a task is attached the text is locked — the picker shows the task title and there is a "remove task" affordance that returns to free text (D7).
+- [x] Enter still starts the timer when it is not running.
+- [x] The live title shown in the calendar (`src/components/calendar/calendar-screen.tsx:250`) shows the selected task's name when one is selected, falling back to the typed description.
+- [x] The `useSessionSuggestion` project-guessing popover still works alongside the picker.
+- [x] The header does **not** add a per-second re-render — the clock readout keeps reading `tracker.seconds` in its own leaf component (it already does).
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: pick a task in the header, start the timer, watch the calendar block and the live clock, stop it, confirm the session is linked to the task; create a task from the picker and confirm the timer starts on it and the card lands in In Progress.
+- [x] Tests pass: `npm test`
+- [x] Manual check: pick a task in the header, start the timer, watch the calendar block and the live clock, stop it, confirm the session is linked to the task; create a task from the picker and confirm the timer starts on it and the card lands in In Progress.
 
 **Dependencies:** Tasks 10, 11
 **Files likely touched:** `src/components/layout/app-header.tsx`, `src/components/calendar/calendar-screen.tsx`
 **Estimated scope:** Small — 2 files
+
+**Notes from the implementation:**
+- The header's field is the picker's field: it shows the running task's
+  title, and typing is a search for another task. The free text only
+  reaches the tracker while no task is attached.
+- The clock readout moved into its own leaf (`ClockReadout`), so the timer
+  control around it does not re-render once a second.
+- A task created from the title bar lands in "In progress", becomes the
+  running task and starts the clock (D10). Verified in the browser: the
+  card lands in the board's "In progress" column and the elapsed time is
+  saved against the *previous* task when the run is split (D12).
 
 ---
 
@@ -436,29 +467,39 @@ checkpoints inside it.
 **Description:** Every other place a session is created or filtered by "task" becomes task-aware.
 
 **Acceptance criteria:**
-- [ ] `src/components/shared/session-entry-form.tsx` — the "Task" field (`:46-48`) becomes a `TaskPicker`; `EntryValues` gains `task_id`, and `valuesOf(session)` returns the session's `task_id`.
-- [ ] A session edited here follows D7: with a task attached the free text is locked; the user can remove the association or attach a different task.
-- [ ] `src/components/shared/sessions-list.tsx` — `saveNew` / `saveEdit` write `task_id`; the `?task=` filter matches on **task id** (`:36-53`).
-- [ ] Backwards compatibility (D22): if the `?task=` value is not a known task id, fall back to matching `session.name`, so links shared before this change keep working.
-- [ ] `src/components/dashboard/manual-entry-dialog.tsx` — the "Task" field (`:63-65`) becomes a `TaskPicker`; `onSave` passes the task id through to `tracker.logSession(...)`. (Here, creating a task must **not** start the timer — D10 applies only to the header picker.)
-- [ ] `src/components/shared/session-edit-dialog.tsx` — matching a session for quick edit uses `task_id` rather than the task name string equality (`:25-28`), falling back to the project + name match for legacy rows.
+- [x] `src/components/shared/session-entry-form.tsx` — the "Task" field (`:46-48`) becomes a `TaskPicker`; `EntryValues` gains `task_id`, and `valuesOf(session)` returns the session's `task_id`.
+- [x] A session edited here follows D7: with a task attached the free text is locked; the user can remove the association or attach a different task.
+- [x] `src/components/shared/sessions-list.tsx` — `saveNew` / `saveEdit` write `task_id`; the `?task=` filter matches on **task id** (`:36-53`).
+- [x] Backwards compatibility (D22): if the `?task=` value is not a known task id, fall back to matching `session.name`, so links shared before this change keep working.
+- [x] `src/components/dashboard/manual-entry-dialog.tsx` — the "Task" field (`:63-65`) becomes a `TaskPicker`; `onSave` passes the task id through to `tracker.logSession(...)`. (Here, creating a task must **not** start the timer — D10 applies only to the header picker.)
+- [x] `src/components/shared/session-edit-dialog.tsx` — matching a session for quick edit uses `task_id` rather than the task name string equality (`:25-28`), falling back to the project + name match for legacy rows.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Type check passes: `npm run typecheck`
-- [ ] Manual check: create a session from the sessions list and from the manual-entry dialog with a task selected; filter the sessions list by `?task=<taskId>`; open an old `?task=Some%20Name` link and confirm it still filters.
+- [x] Tests pass: `npm test`
+- [x] Type check passes: `npm run typecheck`
+- [x] Manual check: create a session from the sessions list and from the manual-entry dialog with a task selected; filter the sessions list by `?task=<taskId>`; open an old `?task=Some%20Name` link and confirm it still filters.
 
 **Dependencies:** Tasks 10, 11
 **Files likely touched:** `src/components/shared/session-entry-form.tsx`, `src/components/shared/sessions-list.tsx`, `src/components/dashboard/manual-entry-dialog.tsx`, `src/components/shared/session-edit-dialog.tsx`
 **Estimated scope:** Medium — 4 files
 
+**Notes from the implementation:**
+- The `?task=` filter is a task id now, and a name still works: the rule
+  lives in `src/domain/session-filter.ts` — a known task id filters by the
+  link, anything else falls back to the session's own label (D22).
+- The quick-edit dialog matches by `task_id` when it is opened from a task
+  row, and falls back to the project + name match for the rows that have
+  no task.
+- The manual-entry dialog may create a task, but it does **not** start the
+  clock — D10 belongs to the title bar alone.
+
 ---
 
 ### Checkpoint: Tracking
 - [x] Starting the timer on a task and stopping saves the correct `task_id`
-- [ ] Manual entries can be linked to a task (Task 13)
+- [x] Manual entries can be linked to a task (Task 13)
 - [x] The task survives a page reload while the timer runs
-- [ ] Review with human before proceeding
+- [x] Review with human before proceeding
 
 ---
 
@@ -469,21 +510,32 @@ checkpoints inside it.
 **Description:** Extend the shared-report payload so tasks appear in the report (D18, D19).
 
 **Acceptance criteria:**
-- [ ] `SharedReportPayload` gains `topTasks: ReportBreakdownItem[]`; `SharedReportSessionItem` gains `taskId?: string` and `taskName?: string`.
-- [ ] `createReportSummary` accepts `tasks` and `getTaskById` (both optional, defaulting to empty) and builds `topTasks` with the same `buildBreakdown` helper used for projects and clients, bucketing sessions with no task under a `noTaskLabel` (default "No task").
-- [ ] The payload `version` becomes `2`; `decodeSharedReport` accepts **both** `1` and `2` so links shared before this change still render — a v1 payload yields `topTasks: []` and no `taskName` (D19).
-- [ ] `taskName` is emitted only when it differs from the session's `name` — the payload is base64 JSON in a URL query string and is already near length limits.
-- [ ] The task breakdown resolves the **live** task name (D16), so renaming a task updates the report.
-- [ ] `generateCSV` gains a `Task` column, with `escapeCSVField` applied to it.
-- [ ] `src/domain/report-share.test.ts` gains: a task-breakdown test (sessions linked to different tasks are bucketed and sorted by duration), a "no task" bucket test, a **v1 payload decode test** using a hand-written v1 object to prove old links still work, and a CSV test asserting the Task column.
+- [x] `SharedReportPayload` gains `topTasks: ReportBreakdownItem[]`; `SharedReportSessionItem` gains `taskId?: string` and `taskName?: string`.
+- [x] `createReportSummary` accepts `tasks` and `getTaskById` (both optional, defaulting to empty) and builds `topTasks` with the same `buildBreakdown` helper used for projects and clients, bucketing sessions with no task under a `noTaskLabel` (default "No task").
+- [x] The payload `version` becomes `2`; `decodeSharedReport` accepts **both** `1` and `2` so links shared before this change still render — a v1 payload yields `topTasks: []` and no `taskName` (D19).
+- [x] `taskName` is emitted only when it differs from the session's `name` — the payload is base64 JSON in a URL query string and is already near length limits.
+- [x] The task breakdown resolves the **live** task name (D16), so renaming a task updates the report.
+- [x] `generateCSV` gains a `Task` column, with `escapeCSVField` applied to it.
+- [x] `src/domain/report-share.test.ts` gains: a task-breakdown test (sessions linked to different tasks are bucketed and sorted by duration), a "no task" bucket test, a **v1 payload decode test** using a hand-written v1 object to prove old links still work, and a CSV test asserting the Task column.
 
 **Verification:**
-- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/report-share.test.ts`)
-- [ ] Type check passes: `npm run typecheck`
+- [x] Tests pass: `npm test` (targeted: `npx vitest run src/domain/report-share.test.ts`)
+- [x] Type check passes: `npm run typecheck`
 
 **Dependencies:** Task 3
 **Files likely touched:** `src/domain/report-share.ts`, `src/domain/report-share.test.ts`
 **Estimated scope:** Small — 2 files
+
+**Notes from the implementation:**
+- The payload is version 2 now; `decodeSharedReport` reads **both** 1 and 2,
+  and a version 1 payload yields an empty task breakdown instead of an error
+  (D19). The test writes a version 1 payload by hand to prove it.
+- `taskName` only rides along when it differs from the entry's own label —
+  the payload lives in a URL. The report resolves the task's **live** name
+  (D16), so renaming a task updates the report.
+- The CSV's task column names the task for every task-linked entry: the
+  live name when it differs, the entry's own label otherwise — it is the
+  task's title then.
 
 ---
 
@@ -492,16 +544,16 @@ checkpoints inside it.
 **Description:** The public `/share/report` page renders tasks (D18).
 
 **Acceptance criteria:**
-- [ ] `src/app/share/report/page.tsx` renders a third `BreakdownList` for `payload.topTasks`, titled with the new `reports.byTask` i18n key.
-- [ ] Each work-log entry shows the task name when the session has one (`taskName ?? name`).
-- [ ] A v1 payload (no `topTasks`) renders without error — the breakdown list is hidden when the payload version is 1 or the list is empty.
-- [ ] The page stays under `/share/*`, so it inherits `robots: { index: false }` from `src/app/share/layout.tsx`.
-- [ ] New i18n keys (`reports.byTask`, `reports.noTask`) are added to `src/i18n/app.ts` in all three locales.
+- [x] `src/app/share/report/page.tsx` renders a third `BreakdownList` for `payload.topTasks`, titled with the new `reports.byTask` i18n key.
+- [x] Each work-log entry shows the task name when the session has one (`taskName ?? name`).
+- [x] A v1 payload (no `topTasks`) renders without error — the breakdown list is hidden when the payload version is 1 or the list is empty.
+- [x] The page stays under `/share/*`, so it inherits `robots: { index: false }` from `src/app/share/layout.tsx`.
+- [x] New i18n keys (`reports.byTask`, `reports.noTask`) are added to `src/i18n/app.ts` in all three locales.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: generate a report link with tasks tracked, open it in a private window, confirm the task breakdown and per-row task names render; open an old (v1) link and confirm it still renders.
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: generate a report link with tasks tracked, open it in a private window, confirm the task breakdown and per-row task names render; open an old (v1) link and confirm it still renders.
 
 **Dependencies:** Task 14
 **Files likely touched:** `src/app/share/report/page.tsx`, `src/i18n/app.ts`
@@ -514,15 +566,15 @@ checkpoints inside it.
 **Description:** Both `createReportSummary` call sites supply the task data, and the CSV export is wired up (D18).
 
 **Acceptance criteria:**
-- [ ] `src/components/shared/reports-list.tsx` passes `tasks` and `getTaskById` into `createReportSummary`.
-- [ ] `src/components/dashboard/widgets/billable-hours.tsx` (the second call site, `:79-90`) does the same.
-- [ ] The CSV export is reachable from the UI: a download button that calls the existing `generateCSV(report)` (`src/domain/report-share.ts:220`), produces a `Blob`, and downloads it. The i18n key `reports.csvExported` already exists — verify it and reuse it rather than adding a duplicate.
-- [ ] The report payload's `noTaskLabel` is passed from i18n rather than hard-coded English.
+- [x] `src/components/shared/reports-list.tsx` passes `tasks` and `getTaskById` into `createReportSummary`.
+- [x] `src/components/dashboard/widgets/billable-hours.tsx` (the second call site, `:79-90`) does the same.
+- [x] The CSV export is reachable from the UI: a download button that calls the existing `generateCSV(report)` (`src/domain/report-share.ts:220`), produces a `Blob`, and downloads it. The i18n key `reports.csvExported` already exists — verify it and reuse it rather than adding a duplicate.
+- [x] The report payload's `noTaskLabel` is passed from i18n rather than hard-coded English.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: from `/app/reports`, generate a link and download a CSV; open the CSV and confirm the Task column is present and the durations still reconcile with the totals.
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: from `/app/reports`, generate a link and download a CSV; open the CSV and confirm the Task column is present and the durations still reconcile with the totals.
 
 **Dependencies:** Tasks 14, 15
 **Files likely touched:** `src/components/shared/reports-list.tsx`, `src/components/dashboard/widgets/billable-hours.tsx`
@@ -531,9 +583,9 @@ checkpoints inside it.
 ---
 
 ### Checkpoint: Report
-- [ ] A shared report link and a CSV export both list tasks
-- [ ] Old (v1) shared links still render
-- [ ] Review with human before proceeding
+- [x] A shared report link and a CSV export both list tasks
+- [x] Old (v1) shared links still render
+- [x] Review with human before proceeding
 
 ---
 
@@ -544,19 +596,27 @@ checkpoints inside it.
 **Description:** The dashboard widget stops deriving tasks from free-text names (D20).
 
 **Acceptance criteria:**
-- [ ] `src/domain/dashboard-metrics.ts` — `projectsView(sessions, projects)` (`:203-236`) no longer groups sessions by `name`; it groups by `task_id` and uses the real task list. `MetricsInput` gains `tasks`.
-- [ ] Sessions with no task are still shown (bucketed as "No task") so the widget does not silently lose history.
-- [ ] `src/contexts/dashboard-context.tsx` passes `tasks` into `computeMetrics` and adds it to the `useMemo` dependency list.
-- [ ] `src/components/dashboard/widgets/projects-tasks.tsx` renders the real task names and keeps working when the board is empty (the empty-state CTA at `:107-118` starts the timer — it must not silently attach a task).
-- [ ] `src/domain/dashboard-metrics.test.ts` is updated for the new grouping.
+- [x] `src/domain/dashboard-metrics.ts` — `projectsView(sessions, projects)` (`:203-236`) no longer groups sessions by `name`; it groups by `task_id` and uses the real task list. `MetricsInput` gains `tasks`.
+- [x] Sessions with no task are still shown (bucketed as "No task") so the widget does not silently lose history.
+- [x] `src/contexts/dashboard-context.tsx` passes `tasks` into `computeMetrics` and adds it to the `useMemo` dependency list.
+- [x] `src/components/dashboard/widgets/projects-tasks.tsx` renders the real task names and keeps working when the board is empty (the empty-state CTA at `:107-118` starts the timer — it must not silently attach a task).
+- [x] `src/domain/dashboard-metrics.test.ts` is updated for the new grouping.
 
 **Verification:**
-- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/dashboard-metrics.test.ts`)
-- [ ] Manual check: the overview widget lists the real tasks with their tracked time, and the empty state still starts the timer.
+- [x] Tests pass: `npm test` (targeted: `npx vitest run src/domain/dashboard-metrics.test.ts`)
+- [x] Manual check: the overview widget lists the real tasks with their tracked time, and the empty state still starts the timer.
 
 **Dependencies:** Tasks 5, 14
 **Files likely touched:** `src/domain/dashboard-metrics.ts`, `src/domain/dashboard-metrics.test.ts`, `src/contexts/dashboard-context.tsx`, `src/components/dashboard/widgets/projects-tasks.tsx`
 **Estimated scope:** Medium — 4 files
+
+**Notes from the implementation:**
+- The widget's rows are real tasks now: the sessions are grouped by
+  `task_id` and the names come from the task list. Time tracked without a
+  task stays in its own bucket ("No task"), so the widget never loses
+  history.
+- The rows carry the task id, so the quick-edit dialog finds the entry by
+  its link instead of by its label.
 
 ---
 
@@ -565,14 +625,14 @@ checkpoints inside it.
 **Description:** The two remaining session-editing surfaces become task-aware.
 
 **Acceptance criteria:**
-- [ ] `src/components/shared/session-edit-dialog.tsx` selects the session by `task_id` when opened from a task row, falling back to the project + name match for legacy rows.
-- [ ] `src/components/calendar/session-dialog.tsx` writes `task_id` alongside `name` when a session is edited, and can open a task picker.
-- [ ] `src/components/shared/project-detail.tsx` (the project page's session history) is reviewed for consistency — either it shows tasks or it deliberately does not; the decision is recorded in a comment.
+- [x] `src/components/shared/session-edit-dialog.tsx` selects the session by `task_id` when opened from a task row, falling back to the project + name match for legacy rows.
+- [x] `src/components/calendar/session-dialog.tsx` writes `task_id` alongside `name` when a session is edited, and can open a task picker.
+- [x] `src/components/shared/project-detail.tsx` (the project page's session history) is reviewed for consistency — either it shows tasks or it deliberately does not; the decision is recorded in a comment.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Type check passes: `npm run typecheck`
-- [ ] Manual check: click a session block in the calendar and edit it with a task selected; confirm the link is saved.
+- [x] Tests pass: `npm test`
+- [x] Type check passes: `npm run typecheck`
+- [x] Manual check: click a session block in the calendar and edit it with a task selected; confirm the link is saved.
 
 **Dependencies:** Tasks 11, 13
 **Files likely touched:** `src/components/shared/session-edit-dialog.tsx`, `src/components/calendar/session-dialog.tsx`, `src/components/shared/project-detail.tsx`
@@ -581,9 +641,9 @@ checkpoints inside it.
 ---
 
 ### Checkpoint: Complete
-- [ ] `npm run check` passes
-- [ ] All acceptance criteria met
-- [ ] Ready for review
+- [x] `npm run check` passes
+- [x] All acceptance criteria met
+- [x] Ready for review
 
 ---
 
