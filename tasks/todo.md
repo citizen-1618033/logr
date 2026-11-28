@@ -19,8 +19,8 @@ checkpoints inside it.
   (Task 9, drag & drop), `765b00a` (Task 11, the `TaskPicker`), `aafd649`
   (Task 12, the title bar), `afe0c1f` (Task 13, task-linked entries),
   `41b19d4` and `ebbb985` (Tasks 14–16, the report), `2b588c8` (Task 17, the
-  dashboard widget), `fdfd161` (Task 18, the calendar dialog) and the Phase 7
-  commit (Tasks 19–21: the CSV import, the Jira sync and the backfill).
+  dashboard widget), `fdfd161` (Task 18, the calendar dialog) and `a1c6c47`
+  (Tasks 19–21: the CSV import, the Jira sync and the backfill).
 - **Next:** the branch is ready for review (D23 — one branch, one PR).
 - **Residual, deliberately not fixed yet:** `useData()` returns a new object on
   every render, so `useAppData()` consumers (the board included) still re-render
