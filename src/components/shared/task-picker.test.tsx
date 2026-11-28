@@ -210,6 +210,27 @@ describe("TaskPicker", () => {
     expect(input.value).toBe("Fix the login loop");
   });
 
+  it("shows the task's title even when the caller owns the text", () => {
+    const { input } = setup({ value: "t1", text: "the caller's text" });
+    expect(input.value).toBe("Fix the login loop");
+  });
+
+  it("shows the caller's text when no task is attached", () => {
+    const { input } = setup({ text: "the caller's text" });
+    expect(input.value).toBe("the caller's text");
+  });
+
+  it("lets the user search over the task's title", () => {
+    const { input } = setup({ value: "t1", text: "the caller's text" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "ship" } });
+    expect(input.value).toBe("ship");
+
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(1);
+    expect(options[0].textContent).toContain("Ship the release");
+  });
+
   it("calls onSubmit when Enter is pressed without an active option", () => {
     const onSubmit = vi.fn();
     const { input } = setup({ onSubmit });

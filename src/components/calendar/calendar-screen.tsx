@@ -248,7 +248,9 @@ export function CalendarScreen() {
     const live = p.id === RUNNING_ID;
     const session = live ? null : byId.get(p.id);
     const projectId = live ? tracker.projectId : (session?.project_id ?? null);
-    const title = live ? tracker.description || t("cal.running") : session?.name || "Untitled";
+    const title = live
+      ? tracker.task?.name || tracker.description || t("cal.running")
+      : session?.name || "Untitled";
     const projectName = getProjectById(projectId)?.name;
     const height = Math.max(18, (p.end - p.start) * PX_PER_MIN - 2);
     const locked = live || (session ? billedSessionIds.has(session.id) : true);

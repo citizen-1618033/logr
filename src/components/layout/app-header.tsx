@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Keyboard, Menu, PanelLeft, Plus, Search, X } from "lucide-react";
@@ -8,11 +8,13 @@ import { CommandPalette } from "@/components/layout/command-palette";
 import { AccountMenu, isActive, NAV, UserAvatar } from "@/components/layout/app-rail";
 import { useShell } from "@/components/layout/shell-context";
 import { ProjectPicker } from "@/components/shared/project-picker";
+import { TaskPicker } from "@/components/shared/task-picker";
 import { Dialog } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useAuth } from "@/contexts/auth-context";
 import { useAppData } from "@/contexts/data-context";
 import { useTracker, useTrackerClock } from "@/contexts/tracker-context";
+import { nextPosition } from "@/domain/task-board";
 import { useSessionSuggestion } from "@/hooks/use-session-suggestion";
 import { useT } from "@/i18n";
 import { fmtClock } from "@/lib/format";
@@ -21,16 +23,78 @@ import { projectToneStyle } from "@/lib/project-tone";
 const iconButton =
   "app-focus flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-tertiary transition-colors hover:bg-wash hover:text-heading [&_svg]:size-4";
 
+/**
+ * The clock readout — a leaf on purpose: it reads the ticking seconds from
+ * their own context, so the timer control around it does not re-render once
+ * a second.
+ */
+function ClockReadout() {
+  const { seconds } = useTrackerClock();
+  const tracker = useTracker();
+  const t = useT();
+  return (
+    <span
+      role="timer"
+      aria-label={t("track.timerAriaLabel").replace("{time}", fmtClock(seconds))}
+      className={`px-1.5 text-[13px] font-semibold tnum ${tracker.running ? "text-heading" : "text-placeholder"}`}
+    >
+      {fmtClock(seconds)}
+    </span>
+  );
+}
+
 /** Project chip · what you're doing · clock · Start/Stop — the timer, always in reach. */
 function TimerControl() {
-  const { projects } = useAppData();
+  const { projects, tasks, addTask } = useAppData();
   const tracker = useTracker();
-  // The clock ticks in its own context: only the readout re-renders on it.
-  const { seconds } = useTrackerClock();
   const t = useT();
   const name = tracker.project?.name ?? t("track.noProject");
   // Project guessed from what's typed: local history first, the LLM after.
   const { suggestion, dismiss } = useSessionSuggestion(tracker.description, tracker.projectId);
+
+  /**
+   * A task created from the title bar starts working right away (D10): it
+   * lands in "In progress", the clock points at it and it starts.
+   */
+  const createTask = useCallback(
+    async (taskName: string) => {
+      const created = await addTask({
+        name: taskName,
+        description: null,
+        project_id: tracker.projectId,
+        status: "in_progress",
+        priority: "normal",
+        estimate_minutes: null,
+        due_date: null,
+        position: nextPosition(tasks, "in_progress"),
+      });
+      await tracker.setTaskId(created.id);
+      if (!tracker.running) tracker.start();
+    },
+    [addTask, tasks, tracker],
+  );
+
+  const selectTask = useCallback(
+    (taskId: string | null) => {
+      void tracker.setTaskId(taskId);
+    },
+    [tracker],
+  );
+
+  /**
+   * A session has a task XOR free text (D7). While a task is attached the
+   * text is a search, not a description — so it never reaches the session.
+   */
+  const typeText = useCallback(
+    (text: string) => {
+      if (!tracker.taskId) tracker.setDescription(text);
+    },
+    [tracker],
+  );
+
+  const startIfIdle = useCallback(() => {
+    if (!tracker.running) tracker.start();
+  }, [tracker]);
 
   return (
     <div className="relative min-w-0">
@@ -53,23 +117,20 @@ function TimerControl() {
             </button>
           }
         />
-        <input
-          value={tracker.description}
-          onChange={(e) => tracker.setDescription(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !tracker.running) tracker.start();
-          }}
+        <TaskPicker
+          variant="ghost"
+          value={tracker.taskId}
+          onChange={selectTask}
+          onCreate={createTask}
+          onTextChange={typeText}
+          onSubmit={startIfIdle}
+          allowCreate
+          text={tracker.description}
           placeholder={t("track.workingPlaceholder")}
-          aria-label={t("track.workingPlaceholder")}
-          className="h-6 w-40 min-w-0 bg-transparent px-1.5 text-[12.5px] text-ink outline-none placeholder:text-placeholder max-xl:hidden"
+          ariaLabel={t("track.workingPlaceholder")}
+          className="w-40 max-xl:hidden"
         />
-        <span
-          role="timer"
-          aria-label={t("track.timerAriaLabel").replace("{time}", fmtClock(seconds))}
-          className={`px-1.5 text-[13px] font-semibold tnum ${tracker.running ? "text-heading" : "text-placeholder"}`}
-        >
-          {fmtClock(seconds)}
-        </span>
+        <ClockReadout />
         <button
           type="button"
           onClick={() => void tracker.toggle()}

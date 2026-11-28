@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { useAppData } from "@/contexts/data-context";
 import { taskPickerOptions } from "@/domain/task-picker";
@@ -34,6 +34,8 @@ export interface TaskPickerProps {
   onSubmit?: () => void;
   /** A read-only field: the task is attached, the text cannot be edited (D7). */
   readOnly?: boolean;
+  /** "solid" is a bordered field, "ghost" a borderless one for the title bar. */
+  variant?: "solid" | "ghost";
   disabled?: boolean;
   /** The accessible name of the field. */
   ariaLabel?: string;
@@ -43,8 +45,12 @@ export interface TaskPickerProps {
 /** A row in the list: a task, or the offer to create one. */
 type Row = { kind: "task"; task: Task } | { kind: "create"; name: string };
 
-const field =
-  "h-7 w-full min-w-0 rounded-md border border-line bg-card px-2 text-[13px] text-ink outline-none placeholder:text-placeholder focus-visible:border-tertiary disabled:cursor-not-allowed disabled:opacity-50";
+const fieldBase =
+  "w-full min-w-0 rounded-md text-ink outline-none placeholder:text-placeholder focus-visible:border-tertiary disabled:cursor-not-allowed disabled:opacity-50";
+
+const fieldSolid = `${fieldBase} h-7 border border-line bg-card px-2 text-[13px] hover:border-gray-300`;
+
+const fieldGhost = `${fieldBase} h-6 border-0 bg-transparent px-1.5 text-[12.5px]`;
 
 const rowClass =
   "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-[13px] text-ink";
@@ -71,6 +77,7 @@ export function TaskPicker({
   onTextChange,
   onSubmit,
   readOnly = false,
+  variant = "solid",
   disabled = false,
   ariaLabel,
   className,
@@ -84,7 +91,9 @@ export function TaskPicker({
   const selectedName = selected?.name ?? "";
 
   const controlled = text !== undefined;
-  const [internalText, setInternalText] = useState(selectedName);
+  /** What the user typed. The field falls back to the attached task's title
+   *  or to the caller's text while nothing was typed. */
+  const [draft, setDraft] = useState(selectedName);
   const [open, setOpen] = useState(false);
   /** True once the user typed — until then the field shows a task's title
    *  and the list must not be filtered by it. */
@@ -101,15 +110,33 @@ export function TaskPicker({
     setLastValue(value);
     setTyped(false);
     setActiveIndex(-1);
-    if (!controlled) setInternalText(selectedName);
+    if (!controlled) setDraft(selectedName);
   }
 
-  const currentText = controlled ? text : internalText;
-  const query = typed ? currentText : "";
+  /**
+   * What the field shows: what the user typed, else the attached task's
+   * title, else the text the caller owns. A task's title is what the field
+   * shows — but it is never in the way of typing, because the first thing
+   * typed replaces it.
+   */
+  const display = typed ? draft : selected ? selectedName : controlled ? text : draft;
+  const query = typed ? draft : "";
+
+  // The create handler is read through a ref: a caller that passes a new
+  // function on every render must not invalidate the list on every tick.
+  const onCreateRef = useRef(onCreate);
+  useEffect(() => {
+    onCreateRef.current = onCreate;
+  }, [onCreate]);
+
+  // What the list offers depends on whether creation is possible, not on
+  // which function would do it — so a new function on every render does not
+  // rebuild the list.
+  const canCreate = allowCreate && !!onCreate;
 
   const options = useMemo(
-    () => taskPickerOptions(tasks, { query, projectId }, allowCreate && !!onCreate),
-    [tasks, query, projectId, allowCreate, onCreate],
+    () => taskPickerOptions(tasks, { query, projectId }, canCreate),
+    [tasks, query, projectId, canCreate],
   );
 
   const projectNames = useMemo(
@@ -128,19 +155,12 @@ export function TaskPicker({
     [listboxId],
   );
 
-  const setText = useCallback(
-    (next: string) => {
-      if (!controlled) setInternalText(next);
-    },
-    [controlled],
-  );
-
   const choose = useCallback(
     (task: Task) => {
       setTyped(false);
       setActiveIndex(-1);
       setOpen(false);
-      if (!controlled) setInternalText(task.name);
+      if (!controlled) setDraft(task.name);
       onChange(task.id, task.name);
     },
     [controlled, onChange],
@@ -148,28 +168,29 @@ export function TaskPicker({
 
   const create = useCallback(
     async (name: string) => {
-      if (!onCreate) return;
+      const createTask = onCreateRef.current;
+      if (!createTask) return;
       setCreating(true);
       try {
-        await onCreate(name);
+        await createTask(name);
         setTyped(false);
         setActiveIndex(-1);
         setOpen(false);
-        if (!controlled) setInternalText(name);
+        if (!controlled) setDraft(name);
       } catch {
         /* the caller reports the failure — the row stays on the list */
       } finally {
         setCreating(false);
       }
     },
-    [controlled, onCreate],
+    [controlled],
   );
 
   const clear = useCallback(() => {
     setTyped(false);
     setActiveIndex(-1);
     setOpen(false);
-    if (!controlled) setInternalText("");
+    if (!controlled) setDraft("");
     onChange(null, "");
   }, [controlled, onChange]);
 
@@ -226,18 +247,16 @@ export function TaskPicker({
     setTyped(true);
     setActiveIndex(-1);
     setOpen(true);
-    setText(event.target.value);
+    setDraft(event.target.value);
     onTextChange?.(event.target.value);
   };
 
   const handleBlur = () => {
     setOpen(false);
     setActiveIndex(-1);
-    // A task is attached: the field shows its title, not free text (D7).
-    if (selected) {
-      setTyped(false);
-      if (!controlled) setInternalText(selectedName);
-    }
+    // What was typed was a search, not a choice: the field falls back to
+    // the attached task's title, or to the text the caller owns.
+    setTyped(false);
   };
 
   const handleFocus = () => {
@@ -265,7 +284,7 @@ export function TaskPicker({
           aria-label={ariaLabel ?? t("tasks.pickerLabel")}
           autoComplete="off"
           spellCheck={false}
-          value={currentText}
+          value={display}
           placeholder={placeholder ?? t("tasks.pickerPlaceholder")}
           readOnly={readOnly}
           disabled={disabled}
@@ -273,7 +292,7 @@ export function TaskPicker({
           onKeyDown={handleKeyDown}
           onFocus={handleFocus}
           onBlur={handleBlur}
-          className={field}
+          className={variant === "ghost" ? fieldGhost : fieldSolid}
         />
         {selected && !disabled && (
           <button
