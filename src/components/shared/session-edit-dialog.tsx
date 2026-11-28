@@ -15,25 +15,40 @@ export function SessionEditDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  match: { projectId?: string; name: string };
+  match: { projectId?: string; name: string; taskId?: string | null };
 }) {
-  const { sessions, settings, getProjectById, getClientById, addSession, updateSession, deleteSession } = useAppData();
+  const { sessions, settings, getProjectById, getClientById, getTaskById, addSession, updateSession, deleteSession } = useAppData();
   const { toast } = useToast();
   const { confirm } = useConfirm();
   const t = useT();
 
   const rows = sessions.filter((s) => {
+    // A task id picks the entry by its link; rows without a task are matched
+    // by their project and name, the way they were before tasks existed.
+    if (match.taskId) return s.task_id === match.taskId;
     if (match.projectId !== undefined && (s.project_id ?? "none") !== match.projectId) return false;
     return s.name === match.name;
   });
   const target = rows[0]; // representative entry (most recent)
   const paid = target?.payment_status === "paid";
+  const task = match.taskId ? getTaskById(match.taskId) : undefined;
 
-  const save = async (name: string, dateDay: string, startTime: string, seconds: number) => {
+  const save = async (
+    name: string,
+    dateDay: string,
+    startTime: string,
+    seconds: number,
+    taskId: string | null,
+  ) => {
     const started_at = new Date(`${dateDay}T${startTime}:00`).toISOString();
     const trimmed = name.trim() || "Untitled";
     if (target) {
-      await updateSession(target.id, { name: trimmed, started_at, duration_seconds: seconds });
+      await updateSession(target.id, {
+        name: trimmed,
+        task_id: taskId,
+        started_at,
+        duration_seconds: seconds,
+      });
       return;
     }
     const project = getProjectById(match.projectId ?? null);
@@ -41,6 +56,7 @@ export function SessionEditDialog({
       client_id: project?.client_id ?? null,
       project_id: project?.id ?? null,
       name: trimmed,
+      task_id: taskId,
       notes: null,
       tags: [],
       started_at,
@@ -80,14 +96,25 @@ export function SessionEditDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={match.name || t("sessions.task")}>
+    <Dialog open={open} onClose={onClose} title={task?.name ?? (match.name || t("sessions.task"))}>
       <EntryForm
         key={target?.id ?? "new"}
-        initial={target ? valuesOf(target) : { name: match.name, date: new Date().toISOString().slice(0, 10), startTime: nowTimeStr(), hours: "", minutes: "" }}
+        initial={
+          target
+            ? valuesOf(target)
+            : {
+                name: match.name,
+                date: new Date().toISOString().slice(0, 10),
+                startTime: nowTimeStr(),
+                hours: "",
+                minutes: "",
+                task_id: match.taskId ?? null,
+              }
+        }
         saveLabel={target ? t("sessions.saveChanges") : t("sessions.addEntry")}
-        onSave={async (n, d, st, sec) => {
+        onSave={async (n, d, st, sec, taskId) => {
           try {
-            await save(n, d, st, sec);
+            await save(n, d, st, sec, taskId);
             toast(t("sessions.saved"), "success");
             onClose();
           } catch {

@@ -4,8 +4,11 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { ProjectPicker } from "@/components/shared/project-picker";
+import { TaskPicker } from "@/components/shared/task-picker";
+import { useAppData } from "@/contexts/data-context";
 import { useT } from "@/i18n";
 import { localDateStr, nowTimeStr, timeStr } from "@/lib/date";
+import { nextPosition } from "@/domain/task-board";
 import type { Project } from "@/types/database";
 
 /** Manual time-entry dialog — log a past session without the live timer.
@@ -20,27 +23,57 @@ export function ManualDialog({
   defaultProjectId: string | null;
   defaultStart?: Date;
   defaultSeconds?: number;
-  onSave: (projectId: string | null, name: string, dateISO: string, seconds: number) => void;
+  onSave: (
+    projectId: string | null,
+    name: string,
+    dateISO: string,
+    seconds: number,
+    taskId: string | null,
+  ) => void;
 }) {
+  const { tasks, addTask } = useAppData();
   const t = useT();
   const [projectId, setProjectId] = useState<string | null>(defaultProjectId);
   const [name, setName] = useState("");
+  const [taskId, setTaskId] = useState<string | null>(null);
   const [date, setDate] = useState(() => localDateStr(defaultStart ?? new Date()));
   const [startTime, setStartTime] = useState(() => (defaultStart ? timeStr(defaultStart) : nowTimeStr()));
   const [hours, setHours] = useState(() => (defaultSeconds ? String(Math.floor(defaultSeconds / 3600)) : ""));
   const [minutes, setMinutes] = useState(() => (defaultSeconds ? String(Math.floor((defaultSeconds % 3600) / 60)) : ""));
 
   const projectName = projects.find((p) => p.id === projectId)?.name ?? t("track.noProject");
+  const task = taskId ? tasks.find((item) => item.id === taskId) : undefined;
   const seconds = (Number(hours) || 0) * 3600 + (Number(minutes) || 0) * 60;
   // A cleared date or time input would build an Invalid Date that only fails
   // after the dialog has closed, so the form refuses it up front.
   const valid = seconds > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(startTime);
+  // A session has a task XOR free text (D7): with a task attached the entry
+  // is named after it (D16).
+  const entryName = task ? task.name : name.trim() || "Untitled";
+
+  /**
+   * A task created here is a plain one — it waits in "To do". Only the title
+   * bar's picker starts the clock on a new task (D10).
+   */
+  const createTask = async (taskName: string) => {
+    const created = await addTask({
+      name: taskName,
+      description: null,
+      project_id: projectId,
+      status: "todo",
+      priority: "normal",
+      estimate_minutes: null,
+      due_date: null,
+      position: nextPosition(tasks, "todo"),
+    });
+    setTaskId(created.id);
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    onSave(projectId, name, `${date}T${startTime}:00`, seconds);
-    setName(""); setHours(""); setMinutes(""); setStartTime(nowTimeStr());
+    onSave(projectId, entryName, `${date}T${startTime}:00`, seconds, task?.id ?? null);
+    setName(""); setTaskId(null); setHours(""); setMinutes(""); setStartTime(nowTimeStr());
     onClose();
   };
 
@@ -61,7 +94,18 @@ export function ManualDialog({
         </FormField>
 
         <FormField label={t("manual.task")}>
-          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("manual.taskPlaceholder")} />
+          <TaskPicker
+            value={taskId}
+            onChange={(id) => setTaskId(id)}
+            onCreate={createTask}
+            allowCreate
+            projectId={projectId}
+            text={name}
+            onTextChange={(text) => {
+              if (!taskId) setName(text);
+            }}
+            placeholder={t("manual.taskPlaceholder")}
+          />
         </FormField>
 
         <div className="flex gap-3">

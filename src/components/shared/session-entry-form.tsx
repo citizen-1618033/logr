@@ -2,10 +2,20 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { TaskPicker } from "@/components/shared/task-picker";
+import { useAppData } from "@/contexts/data-context";
 import { useT } from "@/i18n";
 import type { Session } from "@/types/database";
 
-export interface EntryValues { name: string; date: string; startTime: string; hours: string; minutes: string }
+export interface EntryValues {
+  name: string;
+  date: string;
+  startTime: string;
+  hours: string;
+  minutes: string;
+  /** The task the entry is tracked against, when there is one. */
+  task_id: string | null;
+}
 
 export function valuesOf(s: Session): EntryValues {
   const d = new Date(s.started_at);
@@ -15,6 +25,7 @@ export function valuesOf(s: Session): EntryValues {
     startTime: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
     hours: String(Math.floor(s.duration_seconds / 3600)),
     minutes: String(Math.floor((s.duration_seconds % 3600) / 60)),
+    task_id: s.task_id ?? null,
   };
 }
 
@@ -23,28 +34,49 @@ export function EntryForm({
   initial, onSave, onCancel, saveLabel,
 }: {
   initial: EntryValues;
-  onSave: (name: string, dateDay: string, startTime: string, seconds: number) => void;
+  onSave: (
+    name: string,
+    dateDay: string,
+    startTime: string,
+    seconds: number,
+    taskId: string | null,
+  ) => void;
   onCancel: () => void;
   saveLabel?: string;
 }) {
+  const { getTaskById } = useAppData();
   const t = useT();
   const [name, setName] = useState(initial.name);
+  const [taskId, setTaskId] = useState<string | null>(initial.task_id);
   const [date, setDate] = useState(initial.date);
   const [startTime, setStartTime] = useState(initial.startTime);
   const [hours, setHours] = useState(initial.hours);
   const [minutes, setMinutes] = useState(initial.minutes);
   const seconds = (Number(hours) || 0) * 3600 + (Number(minutes) || 0) * 60;
 
+  const task = taskId ? getTaskById(taskId) : undefined;
+  // A session has a task XOR free text (D7). With a task attached the entry
+  // is named after it (D16) and the text is only a search for another task.
+  const entryName = task ? task.name : name.trim() || "Untitled";
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (seconds <= 0) return;
-    onSave(name, date, startTime, seconds);
+    onSave(entryName, date, startTime, seconds, task?.id ?? null);
   };
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3">
       <FormField label={t("sessions.task")}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("sessions.taskPlaceholder")} autoFocus />
+        <TaskPicker
+          value={taskId}
+          onChange={(id) => setTaskId(id)}
+          text={name}
+          onTextChange={(text) => {
+            if (!taskId) setName(text);
+          }}
+          placeholder={t("sessions.taskPlaceholder")}
+        />
       </FormField>
       <div className="flex gap-3">
         <FormField label={t("sessions.date")} className="flex-1">

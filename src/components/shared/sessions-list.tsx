@@ -16,13 +16,14 @@ import { useT, useLang } from "@/i18n";
 import { fmtDuration, fmtMoney } from "@/lib/format";
 import { nowTimeStr } from "@/lib/date";
 import { resolveSessionRate } from "@/domain/employer";
+import { matchesTaskFilter } from "@/domain/session-filter";
 import type { Session } from "@/types/database";
 
 /** Full sessions CRUD: search, add, inline edit, paid toggle, delete.
- *  `?project=<id|none>` and `?task=<name>` narrow the list — both are shown
+ *  `?project=<id|none>` and `?task=<id|name>` narrow the list — both are shown
  *  as removable chips so a deep link never looks like an empty database. */
 export function SessionsList() {
-  const { sessions, settings, loading, getProjectById, getClientById, addSession, updateSession, deleteSession } = useAppData();
+  const { sessions, settings, loading, getProjectById, getClientById, getTaskById, addSession, updateSession, deleteSession } = useAppData();
   const { toast } = useToast();
   const { confirm } = useConfirm();
   const t = useT();
@@ -38,6 +39,10 @@ export function SessionsList() {
   const filterProjectName = projectFilter
     ? (getProjectById(projectFilter === "none" ? null : projectFilter)?.name ?? t("sessions.noProject"))
     : null;
+  // A task id filters by the link. Anything else is a name from a link that
+  // was shared before tasks existed (D22) — it still filters, by name.
+  const filterTask = taskFilter ? getTaskById(taskFilter) : undefined;
+  const filterTaskName = taskFilter ? (filterTask?.name ?? taskFilter) : null;
 
   const dropFilter = (key: "project" | "task") => {
     const next = new URLSearchParams(params.toString());
@@ -48,16 +53,23 @@ export function SessionsList() {
 
   const rows = sessions.filter((s) => {
     if (projectFilter !== null && (s.project_id ?? "none") !== projectFilter) return false;
-    if (taskFilter !== null && s.name !== taskFilter) return false;
+    if (taskFilter !== null) return matchesTaskFilter(s, taskFilter, filterTask);
     return true;
   });
 
-  const saveNew = async (name: string, dateDay: string, startTime: string, seconds: number) => {
+  const saveNew = async (
+    name: string,
+    dateDay: string,
+    startTime: string,
+    seconds: number,
+    taskId: string | null,
+  ) => {
     const project = getProjectById(projectFilter === "none" ? null : projectFilter);
     await addSession({
       client_id: project?.client_id ?? null,
       project_id: project?.id ?? null,
       name: name.trim() || "Untitled",
+      task_id: taskId,
       notes: null,
       tags: [],
       started_at: new Date(`${dateDay}T${startTime}:00`).toISOString(),
@@ -68,9 +80,21 @@ export function SessionsList() {
     });
   };
 
-  const saveEdit = async (s: Session, name: string, dateDay: string, startTime: string, seconds: number) => {
+  const saveEdit = async (
+    s: Session,
+    name: string,
+    dateDay: string,
+    startTime: string,
+    seconds: number,
+    taskId: string | null,
+  ) => {
     const started_at = new Date(`${dateDay}T${startTime}:00`).toISOString();
-    await updateSession(s.id, { name: name.trim() || "Untitled", started_at, duration_seconds: seconds });
+    await updateSession(s.id, {
+      name: name.trim() || "Untitled",
+      task_id: taskId,
+      started_at,
+      duration_seconds: seconds,
+    });
   };
 
   const togglePaid = async (id: string, paid: boolean) => {
@@ -123,7 +147,7 @@ export function SessionsList() {
 
         <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
 
-        {(filterProjectName || taskFilter) && (
+        {(filterProjectName || filterTaskName) && (
           <div className="mb-3 flex flex-wrap items-center gap-2">
             {filterProjectName && (
               <span className={chip}>
@@ -133,9 +157,9 @@ export function SessionsList() {
                 </button>
               </span>
             )}
-            {taskFilter && (
+            {filterTaskName && (
               <span className={chip}>
-                {taskFilter}
+                {filterTaskName}
                 <button type="button" aria-label={t("sessions.clearFilter")} onClick={() => dropFilter("task")} className="text-muted-foreground hover:text-ink">
                   <X className="size-3" />
                 </button>
@@ -152,12 +176,12 @@ export function SessionsList() {
           <div className="mb-3 border border-line bg-wash p-3">
             <EntryForm
               key={editing === "new" ? "new" : editing.id}
-              initial={editing === "new" ? { name: "", date: new Date().toISOString().slice(0, 10), startTime: nowTimeStr(), hours: "", minutes: "" } : valuesOf(editing)}
+              initial={editing === "new" ? { name: "", date: new Date().toISOString().slice(0, 10), startTime: nowTimeStr(), hours: "", minutes: "", task_id: null } : valuesOf(editing)}
               saveLabel={editing === "new" ? t("sessions.add") : t("sessions.save")}
-              onSave={async (n, d, st, sec) => {
+              onSave={async (n, d, st, sec, taskId) => {
                 try {
-                  if (editing === "new") await saveNew(n, d, st, sec);
-                  else await saveEdit(editing, n, d, st, sec);
+                  if (editing === "new") await saveNew(n, d, st, sec, taskId);
+                  else await saveEdit(editing, n, d, st, sec, taskId);
                   toast(editing === "new" ? t("sessions.entryAdded") : t("sessions.entryUpdated"), "success");
                   setEditing(null);
                 } catch {

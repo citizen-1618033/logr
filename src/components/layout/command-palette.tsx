@@ -16,7 +16,7 @@ type Result =
   | { kind: "action"; id: string; label: string; hint: string; group: "Actions"; run: () => void }
   | { kind: "page"; id: string; label: string; group: "Pages" }
   | { kind: "project"; id: string; label: string; group: "Projects" }
-  | { kind: "session"; id: string; label: string; sub: string; group: "Sessions"; projectId: string; name: string };
+  | { kind: "session"; id: string; label: string; sub: string; group: "Sessions"; projectId: string; name: string; taskId: string | null };
 
 const CAP = 8;
 const GROUP_KEYS: Record<Result["group"], string> = {
@@ -38,7 +38,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [match, setMatch] = useState<{ projectId: string; name: string } | null>(null);
+  const [match, setMatch] = useState<{ projectId: string; name: string; taskId: string | null } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   // Reset query + highlight on close (event-driven), so the next open is fresh.
@@ -87,6 +87,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         group: "Sessions",
         projectId: s.project_id ?? "none",
         name: s.name,
+        taskId: s.task_id ?? null,
       }));
 
     return [...actions.filter((r) => hit(r.label)), ...pages.filter((r) => hit(r.label)), ...projectMatches, ...sessionMatches];
@@ -99,7 +100,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     if (r.kind === "action") r.run();
     else if (r.kind === "page") router.push(r.id);
     else if (r.kind === "project") router.push(`/app/sessions?project=${encodeURIComponent(r.id)}`);
-    else setMatch({ projectId: r.projectId, name: r.name });
+    else setMatch({ projectId: r.projectId, name: r.name, taskId: r.taskId });
     close(); // close palette; the edit dialog or the sessions page takes over
   };
 

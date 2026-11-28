@@ -84,7 +84,9 @@ function NewEntryDialog({ shell }: { shell: Shell }) {
       defaultProjectId={draft?.projectId !== undefined ? draft.projectId : tracker.projectId}
       defaultStart={draft?.start}
       defaultSeconds={draft?.seconds}
-      onSave={(pid, name, dateISO, seconds) => void tracker.logSession(pid, name, new Date(dateISO), seconds)}
+      onSave={(pid, name, dateISO, seconds, taskId) =>
+        void tracker.logSession(pid, name, new Date(dateISO), seconds, taskId)
+      }
     />
   );
 }
