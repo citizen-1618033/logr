@@ -17,11 +17,18 @@ export function SessionDialog({ session, onClose }: { session: Session | null; o
   const { confirm } = useConfirm();
   const t = useT();
 
-  const save = async (name: string, dateDay: string, startTime: string, seconds: number) => {
+  const save = async (
+    name: string,
+    dateDay: string,
+    startTime: string,
+    seconds: number,
+    taskId: string | null,
+  ) => {
     if (!session) return;
     try {
       await updateSession(session.id, {
         name: name.trim() || "Untitled",
+        task_id: taskId,
         started_at: new Date(`${dateDay}T${startTime}:00`).toISOString(),
         duration_seconds: seconds,
       });

@@ -28,7 +28,12 @@ const STATUS_CLASS: Record<ProjectStatus, string> = {
 
 /** Project detail: header with the linked client and billing, all-time stats
  *  for this project only, and its session history (read-only — sessions keep
- *  their own CRUD page). */
+ *  their own CRUD page).
+ *
+ *  The history deliberately shows the entry's own label and nothing else:
+ *  an entry tracked against a task carries the task's title (D16), and the
+ *  task itself belongs to the board — the sessions list and the report are
+ *  where the task link is shown. */
 export function ProjectDetail({ id }: { id: string }) {
   const { loading, getProjectById, getClientById, sessions } = useAppData();
   const t = useT();
