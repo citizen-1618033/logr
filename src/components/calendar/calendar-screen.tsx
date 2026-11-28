@@ -6,7 +6,7 @@ import { SessionDialog } from "@/components/calendar/session-dialog";
 import { useShell } from "@/components/layout/shell-context";
 import { useToast } from "@/components/ui/toast";
 import { useAppData } from "@/contexts/data-context";
-import { useTracker } from "@/contexts/tracker-context";
+import { useTracker, useTrackerClock } from "@/contexts/tracker-context";
 import {
   atMinutes,
   clamp,
@@ -69,6 +69,7 @@ function timeLabel(minutes: number, lang: string) {
 export function CalendarScreen() {
   const { sessions, loading, updateSession, getProjectById, billedSessionIds } = useAppData();
   const tracker = useTracker();
+  const { seconds } = useTrackerClock();
   const shell = useShell();
   const { toast } = useToast();
   const t = useT();
@@ -138,7 +139,7 @@ export function CalendarScreen() {
       if (overlapSeconds(e.startedAt, e.seconds, from, to) > 0) entries.push({ id: s.id, ...e });
     }
     if (tracker.running && tracker.startedAt != null) {
-      entries.push({ id: RUNNING_ID, startedAt: new Date(tracker.startedAt), seconds: tracker.seconds });
+      entries.push({ id: RUNNING_ID, startedAt: new Date(tracker.startedAt), seconds });
     }
     return {
       // Real durations, not drawn spans: the grid pads tiny sessions to a minute.
@@ -152,7 +153,7 @@ export function CalendarScreen() {
         return layoutDay(spans);
       }),
     };
-  }, [days, sessions, effective, tracker.running, tracker.startedAt, tracker.seconds]);
+  }, [days, sessions, effective, tracker.running, tracker.startedAt, seconds]);
 
   // ── Pointer geometry ──
   const pointerAt = (clientX: number, clientY: number) => {

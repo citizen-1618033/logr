@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { NewClientDialog } from "@/components/dashboard/new-client-dialog";
 import { NewProjectDialog } from "@/components/dashboard/new-project-dialog";
 import { useAppData } from "@/contexts/data-context";
-import { useTracker } from "@/contexts/tracker-context";
+import { useTracker, useTrackerClock } from "@/contexts/tracker-context";
 import { useT } from "@/i18n";
 import { useMinuteClock } from "@/hooks/use-minute-clock";
 import { fmtDurationCompact, fmtMoney } from "@/lib/format";
@@ -17,7 +17,8 @@ import type { Project } from "@/types/database";
  *  clock rolls "today" over at midnight even when nothing else changes. */
 function useTotals() {
   const { sessions } = useAppData();
-  const { running, seconds, projectId, rate } = useTracker();
+  const { running, projectId, rate } = useTracker();
+  const { seconds } = useTrackerClock();
   const minute = useMinuteClock();
   return useMemo(
     () => trackedTotals(sessions, running ? new Date() : minute, running ? { projectId, seconds, rate } : undefined),

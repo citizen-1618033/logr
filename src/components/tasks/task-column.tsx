@@ -16,6 +16,7 @@ export function TaskColumn({
   trackedByTask,
   projectNames,
   canReorder,
+  runningTaskId,
   onMove,
   onEdit,
   onDelete,
@@ -26,6 +27,8 @@ export function TaskColumn({
   projectNames: Map<string, string>;
   /** False when the board is sorted by something other than position. */
   canReorder: boolean;
+  /** The task the timer runs against, if any. */
+  runningTaskId: string | null;
   onMove: (task: Task, toStatus: TaskStatus, toIndex: number) => void;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
@@ -69,6 +72,7 @@ export function TaskColumn({
               index={index}
               columnCount={tasks.length}
               canReorder={canReorder}
+              running={runningTaskId === task.id}
               onMove={(toStatus, toIndex) => onMove(task, toStatus, toIndex)}
               onEdit={() => onEdit(task)}
               onDelete={() => onDelete(task)}

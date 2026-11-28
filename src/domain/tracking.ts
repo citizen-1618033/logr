@@ -2,13 +2,18 @@
 // and summing tracked time per project for today and this week.
 
 import { addDays, startOfDay, startOfWeek } from "@/lib/date";
-import type { Project, Session, SessionInsert } from "@/types/database";
+import type { Project, Session, SessionInsert, Task } from "@/types/database";
 
 /** Build a SessionInsert from a project + task + timing, baking in the rate
  *  that applies at creation time so every later aggregation reads it straight
- *  off the session. The caller resolves the rate (salary, project, default). */
+ *  off the session. The caller resolves the rate (salary, project, default).
+ *
+ *  A session carries a task XOR free text: with a task attached the task's
+ *  title is the session's name — a snapshot of it at save time (D16) — and
+ *  the free text is ignored. */
 export function buildSession(
   project: Project | undefined,
+  task: Task | undefined,
   name: string,
   startedAtMs: number,
   durationSeconds: number,
@@ -17,7 +22,8 @@ export function buildSession(
   return {
     client_id: project?.client_id ?? null,
     project_id: project?.id ?? null,
-    name: name.trim() || "Untitled",
+    task_id: task?.id ?? null,
+    name: task ? task.name : name.trim() || "Untitled",
     notes: null,
     tags: [],
     started_at: new Date(startedAtMs).toISOString(),

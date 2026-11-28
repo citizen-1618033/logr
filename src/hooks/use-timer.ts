@@ -6,6 +6,9 @@ interface PersistedTimer {
   running: boolean;
   startedAt: number | null;
   description: string;
+  /** The task the running clock is attached to, so a reload keeps tracking
+   *  the same work instead of falling back to free text. */
+  taskId: string | null;
 }
 
 function readPersistedTimer(): PersistedTimer | null {
@@ -18,6 +21,7 @@ function readPersistedTimer(): PersistedTimer | null {
       running: Boolean(parsed.running),
       startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : null,
       description: typeof parsed.description === "string" ? parsed.description : "",
+      taskId: typeof parsed.taskId === "string" ? parsed.taskId : null,
     };
   } catch {
     return null;
@@ -37,6 +41,7 @@ export function useTimer() {
   });
   const [timerStartedAt, setTimerStartedAt] = useState<number | null>(() => readPersistedTimer()?.startedAt ?? null);
   const [timerDescription, setTimerDescription] = useState(() => readPersistedTimer()?.description ?? "");
+  const [timerTaskId, setTimerTaskId] = useState<string | null>(() => readPersistedTimer()?.taskId ?? null);
 
   // Sync the persisted timer blob whenever any persisted field changes.
   useEffect(() => {
@@ -51,16 +56,18 @@ export function useTimer() {
         running: timerRunning,
         startedAt: timerStartedAt,
         description: timerDescription,
+        taskId: timerTaskId,
       };
       window.localStorage.setItem(TIMER_KEY, JSON.stringify(blob));
     } catch {
       // localStorage may throw (private mode / quota) — ignore.
     }
-  }, [timerRunning, timerStartedAt, timerDescription]);
+  }, [timerRunning, timerStartedAt, timerDescription, timerTaskId]);
 
   return {
     timerRunning, setTimerRunning, timerSeconds, setTimerSeconds,
     timerStartedAt, setTimerStartedAt,
     timerDescription, setTimerDescription,
+    timerTaskId, setTimerTaskId,
   };
 }

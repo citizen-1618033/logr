@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useAuth } from "@/contexts/auth-context";
 import { useAppData } from "@/contexts/data-context";
-import { useTracker } from "@/contexts/tracker-context";
+import { useTracker, useTrackerClock } from "@/contexts/tracker-context";
 import { useSessionSuggestion } from "@/hooks/use-session-suggestion";
 import { useT } from "@/i18n";
 import { fmtClock } from "@/lib/format";
@@ -25,6 +25,8 @@ const iconButton =
 function TimerControl() {
   const { projects } = useAppData();
   const tracker = useTracker();
+  // The clock ticks in its own context: only the readout re-renders on it.
+  const { seconds } = useTrackerClock();
   const t = useT();
   const name = tracker.project?.name ?? t("track.noProject");
   // Project guessed from what's typed: local history first, the LLM after.
@@ -63,10 +65,10 @@ function TimerControl() {
         />
         <span
           role="timer"
-          aria-label={t("track.timerAriaLabel").replace("{time}", fmtClock(tracker.seconds))}
+          aria-label={t("track.timerAriaLabel").replace("{time}", fmtClock(seconds))}
           className={`px-1.5 text-[13px] font-semibold tnum ${tracker.running ? "text-heading" : "text-placeholder"}`}
         >
-          {fmtClock(tracker.seconds)}
+          {fmtClock(seconds)}
         </span>
         <button
           type="button"

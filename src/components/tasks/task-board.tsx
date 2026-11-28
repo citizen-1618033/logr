@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { TaskColumn } from "@/components/tasks/task-column";
 import { TaskDialog } from "@/components/tasks/task-dialog";
 import { useAppData } from "@/contexts/data-context";
+import { useTracker } from "@/contexts/tracker-context";
 import {
   TASK_STATUSES,
   groupTasksByStatus,
@@ -32,6 +33,7 @@ const FILTER_NONE = "none";
  */
 export function TaskBoard() {
   const { tasks, sessions, projects, loading, moveTasks, deleteTask } = useAppData();
+  const tracker = useTracker();
   const { confirm } = useConfirm();
   const { toast } = useToast();
   const t = useT();
@@ -67,9 +69,20 @@ export function TaskBoard() {
         await moveTasks(task.id, toStatus, toIndex);
       } catch {
         toast(t("tasks.moveFailed"), "error");
+        return;
+      }
+      // The board drives the timer: a card in "In progress" is what the clock
+      // runs on, and leaving the column stops and saves the session. When the
+      // clock is already running, changing the task splits the run — the time
+      // so far stays with the old task and the clock carries on.
+      if (toStatus === "in_progress") {
+        await tracker.setTaskId(task.id);
+        if (!tracker.running) tracker.start();
+      } else if (tracker.taskId === task.id && tracker.running) {
+        await tracker.stop();
       }
     },
-    [moveTasks, t, toast],
+    [moveTasks, t, toast, tracker],
   );
 
   const handleDelete = useCallback(
@@ -161,6 +174,7 @@ export function TaskBoard() {
               trackedByTask={trackedByTask}
               projectNames={projectNames}
               canReorder={sort === "position"}
+              runningTaskId={tracker.taskId}
               onMove={handleMove}
               onEdit={setEditing}
               onDelete={handleDelete}

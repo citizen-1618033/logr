@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { Project } from "@/types/database";
+import type { Project, Task } from "@/types/database";
 import { buildSession, trackedTotals } from "./tracking";
+
+function task(over: Partial<Task> = {}): Task {
+  return {
+    id: "t1", user_id: "u1", project_id: "p1", name: "Fix login",
+    description: null, status: "todo", priority: "normal", estimate_minutes: null,
+    due_date: null, position: 0, created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    ...over,
+  };
+}
 
 function project(over: Partial<Project> = {}): Project {
   return {
@@ -15,7 +25,7 @@ describe("buildSession", () => {
   const at = new Date(2026, 9, 21, 9, 0).getTime();
 
   it("files the session under the project and its client", () => {
-    const s = buildSession(project(), "Homepage", at, 3600, 80);
+    const s = buildSession(project(), undefined, "Homepage", at, 3600, 80);
     expect(s).toMatchObject({
       project_id: "p1",
       client_id: "c1",
@@ -29,19 +39,33 @@ describe("buildSession", () => {
   });
 
   it("keeps the rate it is given rather than the project's", () => {
-    expect(buildSession(project({ rate: 80 }), "x", at, 60, 65).rate).toBe(65);
+    expect(buildSession(project({ rate: 80 }), undefined, "x", at, 60, 65).rate).toBe(65);
   });
 
   it("names an empty task Untitled", () => {
-    expect(buildSession(project(), "   ", at, 60, 0).name).toBe("Untitled");
+    expect(buildSession(project(), undefined, "   ", at, 60, 0).name).toBe("Untitled");
   });
 
   it("takes the billing type from the project", () => {
-    expect(buildSession(project({ billing_type: "fixed" }), "x", at, 60, 0).billing_type).toBe("fixed");
+    expect(buildSession(project({ billing_type: "fixed" }), undefined, "x", at, 60, 0).billing_type).toBe("fixed");
   });
 
   it("logs without a project", () => {
-    expect(buildSession(undefined, "x", at, 60, 0)).toMatchObject({ project_id: null, client_id: null, billing_type: "hourly" });
+    expect(buildSession(undefined, undefined, "x", at, 60, 0)).toMatchObject({ project_id: null, client_id: null, billing_type: "hourly" });
+  });
+
+  it("links the task and names the session after it", () => {
+    const s = buildSession(project(), task(), "free text", at, 60, 80);
+    expect(s.task_id).toBe("t1");
+    // A session carries a task XOR free text: the task's title is the label.
+    expect(s.name).toBe("Fix login");
+  });
+
+  it("keeps the free text when there is no task", () => {
+    expect(buildSession(project(), undefined, "Homepage", at, 60, 80)).toMatchObject({
+      task_id: null,
+      name: "Homepage",
+    });
   });
 });
 

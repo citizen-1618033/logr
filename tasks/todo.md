@@ -11,6 +11,19 @@ Plan: [`tasks/plan.md`](./plan.md) · Decisions D1–D23 in the plan are binding
 **One branch, one PR** (D23) — the phases below are the working order and the review
 checkpoints inside it.
 
+## Progress log
+
+- **Done:** Tasks 1–8 and Task 10. Commits: `77511dc` (Phase 1 data foundation),
+  `0199ae6` (Task 6, board domain), `a1ae914` (Tasks 7+8, the board at
+  `/app/tasks`), and the Task 10 commit.
+- **Next:** Task 9 (`@dnd-kit` drag & drop), then Tasks 11–13 (the `TaskPicker`
+  and every session-creating surface), then 14–18 (report, dashboard).
+- **Residual, deliberately not fixed yet:** `useData()` returns a new object on
+  every render, so `useAppData()` consumers (the board included) still re-render
+  once a second while the timer runs. The plan defers memoisng the data context
+  to a separate follow-up; the per-item work on the board is memoised so only
+  React's element creation repeats.
+
 ---
 
 ## Phase 1 — Data foundation
@@ -236,9 +249,9 @@ checkpoints inside it.
 **Estimated scope:** Medium — 3 files
 
 **Notes from the implementation:**
-- The board drives the timer (D11) **lands with Task 10**, not here: the timer
-  cannot point at a task until the tracker knows what a task is. Task 10 adds
-  `tracker.taskId` / `setTaskId`, and the board then calls `setTaskId` when a
+- The board drives the timer (D11) **landed with Task 10**: the timer cannot
+  point at a task until the tracker knows what a task is. Task 10 added
+  `tracker.taskId` / `setTaskId`, and the board now calls `setTaskId` when a
   card enters or leaves `in_progress`.
 - The card's "Move up" / "Move down" are disabled unless the board is sorted
   by position. Under a priority or due-date sort the order on screen is a
@@ -253,8 +266,9 @@ checkpoints inside it.
 ---
 
 ### Checkpoint: Board
-- [ ] A task can be created, edited, moved and deleted from `/app/tasks`
-- [ ] The board is usable with keyboard only
+- [x] A task can be created, edited, moved and deleted from `/app/tasks`
+- [x] The board is usable with keyboard only (the "Move to" menu is the
+      documented primary path — Task 9 adds dragging on top)
 - [ ] Review with human before proceeding
 
 ---
@@ -297,24 +311,44 @@ checkpoints inside it.
 **Description:** The tracker gains a task selection that survives a reload and lands on the saved session.
 
 **Acceptance criteria:**
-- [ ] `src/hooks/use-timer.ts` adds `timerTaskId: string | null` to the `PersistedTimer` interface, to the localStorage blob (`"logr.timer"`), and to `readPersistedTimer()`'s parse — the running task survives a reload.
-- [ ] `src/contexts/tracker-context.tsx` consumes `timerTaskId` / `setTimerTaskId` from `useAppData()` and exposes `taskId` / `setTaskId` on the memoised context value (and in its dependency array).
-- [ ] `setTaskId` behaves like `setProjectId`: while the timer runs it **splits** the session (D12) and applies D8 (the task's project wins).
-- [ ] `src/domain/tracking.ts` — `buildSession(...)` accepts the selected task and sets `task_id: task?.id ?? null`; `name` is the task's title when a task is selected (D16 snapshot), otherwise the trimmed free text, otherwise `"Untitled"`.
-- [ ] A session has a task **XOR** free text (D7) — `buildSession` never writes both a task and a free-text name.
-- [ ] `stop()` (`src/contexts/tracker-context.tsx:55-77`) saves the session with the task, and the failure path restores the timer **including** the task selection — no tracked time or task link is lost.
-- [ ] `selectProject()` (`:85-110`) splits the run into two sessions when the project changes mid-run, and **both halves carry the same task id**.
-- [ ] `logSession(...)` accepts an optional task id.
-- [ ] `src/contexts/tracker-context.test.tsx` — the `useAppData` fake is extended with `timerTaskId` / `setTimerTaskId` (the existing fake at `:23-39` would otherwise break), and a new test asserts that stopping the timer with a task selected saves `task_id` and `name === task.name`.
+- [x] `src/hooks/use-timer.ts` adds `timerTaskId: string | null` to the `PersistedTimer` interface, to the localStorage blob (`"logr.timer"`), and to `readPersistedTimer()`'s parse — the running task survives a reload.
+- [x] `src/contexts/tracker-context.tsx` consumes `timerTaskId` / `setTimerTaskId` from `useAppData()` and exposes `taskId` / `setTaskId` on the memoised context value (and in its dependency array).
+- [x] `setTaskId` behaves like `setProjectId`: while the timer runs it **splits** the session (D12) and applies D8 (the task's project wins).
+- [x] `src/domain/tracking.ts` — `buildSession(...)` accepts the selected task and sets `task_id: task?.id ?? null`; `name` is the task's title when a task is selected (D16 snapshot), otherwise the trimmed free text, otherwise `"Untitled"`.
+- [x] A session has a task **XOR** free text (D7) — `buildSession` never writes both a task and a free-text name.
+- [x] `stop()` (`src/contexts/tracker-context.tsx:55-77`) saves the session with the task, and the failure path restores the timer **including** the task selection — no tracked time or task link is lost.
+- [x] `selectProject()` (`:85-110`) splits the run into two sessions when the project changes mid-run, and **both halves carry the same task id**.
+- [x] `logSession(...)` accepts an optional task id.
+- [x] `src/contexts/tracker-context.test.tsx` — the `useAppData` fake is extended with `timerTaskId` / `setTimerTaskId` (the existing fake at `:23-39` would otherwise break), and a new test asserts that stopping the timer with a task selected saves `task_id` and `name === task.name`.
 
 **Verification:**
-- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/contexts/tracker-context.test.tsx`)
-- [ ] Type check passes: `npm run typecheck`
-- [ ] Manual check: pick a task, start the timer, reload the page, stop it — the saved session has the right `task_id` and the right name.
+- [x] Tests pass: `npm test` (targeted: `npx vitest run src/contexts/tracker-context.test.tsx` — 18 tests)
+- [x] Type check passes: `npm run typecheck`
+- [x] Manual check: pick a task, start the timer, reload the page, stop it — the saved session has the right `task_id` and the right name.
 
 **Dependencies:** Task 3
 **Files likely touched:** `src/hooks/use-timer.ts`, `src/contexts/tracker-context.tsx`, `src/domain/tracking.ts`, `src/contexts/tracker-context.test.tsx`
 **Estimated scope:** Medium — 4 files
+
+**Notes from the implementation:**
+- The tracker context is split in two: `useTracker()` holds the selection and the
+  actions, `useTrackerClock()` holds the ticking seconds. The board subscribes
+  to `useTracker()` only, so it does not re-render once a second; the header,
+  the projects panel and the calendar read the clock through `useTrackerClock()`.
+  `useTrackerState()` now returns `{ tracker, seconds }` and the provider splits
+  them — one `useAppData()` call, so the data layer is read once.
+- The board drives the timer (D11): moving a card **into** "In progress" points
+  the timer at it and starts it; moving it **out** stops the timer and saves the
+  session. The running card shows the live clock in a leaf badge that reads
+  `useTrackerClock()`, so only the badge re-renders on the tick.
+- `buildSession(project, task, name, startedAtMs, durationSeconds, rate)` — the
+  task moved into the second position. `src/domain/tracking.test.ts` was
+  updated for the new signature and gained two task cases.
+- The durations come from the wall clock (`Date.now() - startedAt`), not from
+  the ticked seconds, so throttled tabs still save the right amount.
+- Verified in the browser: a card moved into "In progress" starts the header
+  clock; its badge ticks; moving it out to "Review" stops the clock and the
+  session lands in PocketBase with `task` set and `name` = the task title.
 
 ---
 
@@ -387,9 +421,9 @@ checkpoints inside it.
 ---
 
 ### Checkpoint: Tracking
-- [ ] Starting the timer on a task and stopping saves the correct `task_id`
-- [ ] Manual entries can be linked to a task
-- [ ] The task survives a page reload while the timer runs
+- [x] Starting the timer on a task and stopping saves the correct `task_id`
+- [ ] Manual entries can be linked to a task (Task 13)
+- [x] The task survives a page reload while the timer runs
 - [ ] Review with human before proceeding
 
 ---

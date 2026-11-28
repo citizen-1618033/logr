@@ -10,9 +10,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useTrackerClock } from "@/contexts/tracker-context";
 import { TASK_STATUSES, estimateSeconds, isOverdue } from "@/domain/task-board";
 import { useLang, useT } from "@/i18n";
-import { fmtDurationCompact } from "@/lib/format";
+import { fmtClock, fmtDurationCompact } from "@/lib/format";
 import type { Task, TaskPriority, TaskStatus } from "@/types/database";
 
 /** Priority reads as a coloured dot. The hues are the project's own palette
@@ -31,6 +32,18 @@ const PRIORITY_LABEL_KEY: Record<TaskPriority, string> = {
   low: "tasks.priorityLow",
 };
 
+/** The clock on the running card. A leaf on purpose: it reads the ticking
+ *  seconds from their own context, so only this badge re-renders once a
+ *  second — not the card, and not the board around it. */
+function LiveTimerBadge() {
+  const { seconds } = useTrackerClock();
+  return (
+    <span className="rounded-[5px] bg-[color-mix(in_srgb,var(--cal-accent)_12%,transparent)] px-1.5 py-px text-[11.5px] font-semibold text-(--cal-accent-strong) tnum">
+      {fmtClock(seconds)}
+    </span>
+  );
+}
+
 /**
  * One task on the board. The "Move to" menu is the primary way to change a
  * task's column — it lists the other columns and reorders inside the current
@@ -43,6 +56,7 @@ export function TaskCard({
   index,
   columnCount,
   canReorder,
+  running,
   onMove,
   onEdit,
   onDelete,
@@ -57,6 +71,8 @@ export function TaskCard({
   /** False when the column is sorted by something other than position — then
    *  the order on screen is a view, and "move up" would have nothing to move. */
   canReorder: boolean;
+  /** True when the timer runs against this task. */
+  running: boolean;
   onMove: (toStatus: TaskStatus, toIndex: number) => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -125,6 +141,7 @@ export function TaskCard({
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-tertiary">
+        {running && <LiveTimerBadge />}
         <span className="max-w-[140px] truncate">{projectName ?? t("tasks.noProject")}</span>
         {trackedSeconds > 0 && (
           <span className="tnum">
