@@ -1,5 +1,5 @@
 import type {
-  Session, Project, Client, Invoice, Activity, UserSettings,
+  Session, Project, Client, Invoice, Activity, UserSettings, Task,
 } from "@/types/database";
 import {
   type Range, startOfDay, startOfWeek, startOfMonth, addDays, inRange,
@@ -52,6 +52,10 @@ export interface MetricsInput {
   settings: UserSettings | null;
   now: Date;   // reference date (movable via date-nav)
   period: Period;
+  /** The user's tasks — the widget's rows are real tasks, not session names. */
+  tasks?: Task[];
+  /** The label for time tracked without a task. */
+  noTaskLabel?: string;
   t?: (key: string) => string; // app translator; omitted → English
   lang?: string;               // BCP-47 locale for dates/numbers; omitted → en-US
 }
@@ -71,6 +75,8 @@ export interface TrackingView {
 export interface ProjectTask {
   name: string;
   timeLabel: string;
+  /** The task the time was tracked against; null for time tracked without one. */
+  taskId: string | null;
 }
 
 export interface ProjectStat {
@@ -200,7 +206,12 @@ function sumBy<T>(items: T[], fn: (t: T) => number): number {
 
 // ── Per-widget derivations ──
 
-function projectsView(sessions: Session[], projects: Project[]): ProjectsView {
+function projectsView(
+  sessions: Session[],
+  projects: Project[],
+  tasks: Task[],
+  noTaskLabel: string,
+): ProjectsView {
   if (sessions.length === 0) return { rows: [], empty: true };
   const grand = sumBy(sessions, (s) => s.duration_seconds) || 1;
 
@@ -213,13 +224,22 @@ function projectsView(sessions: Session[], projects: Project[]): ProjectsView {
   const stats = [...byProject.entries()].map(([id, group]) => {
     const seconds = sumBy(group, (s) => s.duration_seconds);
     const project = projects.find((p) => p.id === id);
-    // Tasks = sessions grouped by name within the project.
-    const byName = new Map<string, number>();
-    for (const s of group) byName.set(s.name, (byName.get(s.name) ?? 0) + s.duration_seconds);
-    const tasks = [...byName.entries()]
+    // The tasks the time was tracked against. Time tracked without a task
+    // is kept in its own bucket, so the widget never loses history.
+    const taskNames = new Map(tasks.map((task) => [task.id, task.name]));
+    const byTask = new Map<string, number>();
+    for (const s of group) {
+      const key = s.task_id ?? "none";
+      byTask.set(key, (byTask.get(key) ?? 0) + s.duration_seconds);
+    }
+    const taskRows = [...byTask.entries()]
       .sort((a, b) => b[1] - a[1])
-      .map(([name, sec]) => ({ name, timeLabel: fmtDuration(sec) }));
-    return { id, name: project?.name ?? "No project", seconds, tasks };
+      .map(([taskId, sec]) => ({
+        name: taskId === "none" ? noTaskLabel : taskNames.get(taskId) ?? noTaskLabel,
+        timeLabel: fmtDuration(sec),
+        taskId: taskId === "none" ? null : taskId,
+      }));
+    return { id, name: project?.name ?? "No project", seconds, tasks: taskRows };
   }).sort((a, b) => b.seconds - a.seconds);
 
   const maxSec = stats[0]?.seconds || 1;
@@ -542,7 +562,7 @@ export function computeMetrics(input: MetricsInput): DashboardMetrics {
       rateLabel: `$${rate}${tr("unit.perHr")}`,
       earnedLabel: fmtMoney(0, currency),
     },
-    projects: projectsView(scoped, projects),
+    projects: projectsView(scoped, projects, input.tasks ?? [], input.noTaskLabel ?? "No task"),
     billable: billableView(scoped, clients, invoices, now, tr, period, currency),
     daily: dailyView(scoped, scopedActs, period, tr, settings),
     heatmap: heatmapView(sessions, now, tr, locale),

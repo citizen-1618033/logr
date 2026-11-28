@@ -81,6 +81,7 @@ const app: Record<string, Record<string, string>> = {
     "projects.hourly": "hourly",
     "projects.fixed": "fixed",
     "projects.noProjects": "No projects yet.",
+    "projects.noTask": "No task",
     "projects.tracked": "tracked",
     // Tasks — the kanban board
     "sidebar.tasks": "Tasks",
@@ -498,6 +499,7 @@ const app: Record<string, Record<string, string>> = {
     "projects.hourly": "погодинно",
     "projects.fixed": "фіксований",
     "projects.noProjects": "Проєктів ще немає.",
+    "projects.noTask": "Без задачі",
     "projects.tracked": "відстежено",
     // Tasks — the kanban board
     "sidebar.tasks": "Задачі",
@@ -906,6 +908,7 @@ const app: Record<string, Record<string, string>> = {
     "projects.hourly": "почасовая",
     "projects.fixed": "фиксированная",
     "projects.noProjects": "Проектов ещё нет.",
+    "projects.noTask": "Без задачи",
     "projects.tracked": "отслежено",
     // Tasks — the kanban board
     "sidebar.tasks": "Задачи",

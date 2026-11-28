@@ -66,9 +66,9 @@ export function ProjectsTasks() {
   const t = useT();
   const router = useRouter();
   const { rows, empty } = metrics.projects;
-  // null = closed; {projectId,name} = quick edit for one task. The ••• menu
+  // null = closed; {projectId,name,taskId} = quick edit for one task. The ••• menu
   // now leads to the full /app/sessions page instead of a list dialog.
-  const [dialog, setDialog] = useState<null | { projectId: string; name: string }>(null);
+  const [dialog, setDialog] = useState<null | { projectId: string; name: string; taskId: string | null }>(null);
   // Holds the rows whose state the user flipped away from the default (the top
   // project starts expanded, the rest collapsed). Storing the flip rather than
   // the open set keeps that default correct when rows arrive after mount.
@@ -136,10 +136,10 @@ export function ProjectsTasks() {
             />
             {open && p.tasks.map((t) => (
               <TaskRow
-                key={t.name}
+                key={`${t.taskId ?? "none"}-${t.name}`}
                 name={t.name}
                 time={t.timeLabel}
-                onClick={() => setDialog({ projectId: p.id, name: t.name })}
+                onClick={() => setDialog({ projectId: p.id, name: t.name, taskId: t.taskId })}
               />
             ))}
             {open && p.tasks.length > 0 && i < rows.length - 1 && (

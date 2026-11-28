@@ -21,7 +21,7 @@ interface DashboardContextType {
 const DashboardContext = createContext<DashboardContextType | null>(null);
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
-  const { sessions, projects, clients, invoices, activities, settings } = useAppData();
+  const { sessions, projects, clients, invoices, activities, settings, tasks } = useAppData();
   const t = useT();
   const { lang } = useLang();
   const [period, setPeriod] = useState<Period>("Day");
@@ -37,8 +37,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const goToDate = useCallback((d: Date) => setRefDate(d), []);
 
   const metrics = useMemo(
-    () => computeMetrics({ sessions, projects, clients, invoices, activities, settings, now: refDate, period, t, lang }),
-    [sessions, projects, clients, invoices, activities, settings, refDate, period, t, lang],
+    () => computeMetrics({
+      sessions, projects, clients, invoices, activities, settings, tasks,
+      now: refDate, period, t, lang,
+      noTaskLabel: t("projects.noTask"),
+    }),
+    [sessions, projects, clients, invoices, activities, settings, tasks, refDate, period, t, lang],
   );
 
   const canPageForward = period !== "All" && !isAtCurrentPeriod(period, refDate, today);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Session, Project, Client, Invoice, Activity, UserSettings } from "@/types/database";
+import type { Session, Project, Client, Invoice, Activity, UserSettings, Task } from "@/types/database";
 import {
   rangeFor,
   shiftDate,
@@ -11,12 +11,31 @@ import { fmtDuration, fmtClock, fmtMoney } from "@/lib/format";
 
 // ── Fixtures ──
 
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: "t1",
+    user_id: "u1",
+    project_id: "p1",
+    name: "Fix the login loop",
+    description: null,
+    status: "todo",
+    priority: "normal",
+    estimate_minutes: null,
+    due_date: null,
+    position: 0,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
 function makeSession(overrides: Partial<Session> = {}): Session {
   return {
     id: "s1",
     user_id: "u1",
     client_id: null,
     project_id: null,
+    task_id: null,
     name: "Work",
     notes: null,
     tags: [],
@@ -198,6 +217,40 @@ describe("computeMetrics", () => {
     // One client row + an "Internal" row.
     expect(m.billable.clients.some((c) => c.internal)).toBe(true);
     expect(m.billable.clients.some((c) => c.name === "Acme")).toBe(true);
+  });
+
+  it("groups the widget's rows by real task", () => {
+    const tasks = [makeTask({ id: "t1", name: "Fix the login loop" })];
+    const tracked = makeSession({
+      id: "s1",
+      project_id: "p1",
+      task_id: "t1",
+      duration_seconds: 3600,
+      started_at: new Date(2026, 5, 15, 10, 0).toISOString(),
+    });
+    const loose = makeSession({
+      id: "s2",
+      project_id: "p1",
+      task_id: null,
+      duration_seconds: 1800,
+      started_at: new Date(2026, 5, 15, 14, 0).toISOString(),
+    });
+
+    const m = computeMetrics({ ...input([tracked, loose]), tasks });
+
+    expect(m.projects.rows[0].tasks).toEqual([
+      { name: "Fix the login loop", timeLabel: "1 hr 00 min", taskId: "t1" },
+      // Time tracked without a task is kept, not dropped.
+      { name: "No task", timeLabel: "30 min", taskId: null },
+    ]);
+  });
+
+  it("uses the caller's label for time tracked without a task", () => {
+    const m = computeMetrics({
+      ...input([makeSession({ project_id: "p1" })]),
+      noTaskLabel: "Без задачі",
+    });
+    expect(m.projects.rows[0].tasks[0].name).toBe("Без задачі");
   });
 
   it("excludes out-of-range sessions from the Day scope", () => {
