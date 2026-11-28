@@ -4,7 +4,13 @@ import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { useAppData } from "@/contexts/data-context";
 import { useT } from "@/i18n";
-import type { SessionInsert } from "@/types/database";
+import {
+  importedSessionName,
+  importedTask,
+  rowTaskTitle,
+  taskLookupKey,
+} from "@/domain/task-import";
+import type { SessionInsert, Task } from "@/types/database";
 
 // ── CSV parser ────────────────────────────────────────────────────────────────
 // Handles: UTF-8 BOM, CRLF + LF, double-quoted fields, embedded commas,
@@ -102,12 +108,13 @@ interface ImportResult {
   sessions: number;
   clients: number;
   projects: number;
+  tasks: number;
   skipped: number;
   duplicates: number;
 }
 
 export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { clients, projects, sessions, settings, addClient, addProject, addSessionsBulk } = useAppData();
+  const { clients, projects, sessions, settings, tasks, addClient, addProject, addTask, addSessionsBulk } = useAppData();
   const { toast } = useToast();
   const t = useT();
 
@@ -155,9 +162,22 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       for (const s of sessions) {
         existingKeys.add(`${s.started_at}|${s.duration_seconds}|${s.name}`);
       }
+      // The keys this run accepted. Kept apart from the existing ones so a
+      // row can be checked twice: once with the label it carries, once with
+      // the name it ends up with (a linked task may be titled differently).
+      const batchKeys = new Set<string>();
+
+      // The tasks an imported row can link to, by project and title. The map
+      // is updated as tasks are created, so a second run of the same file
+      // finds the task the first run made instead of creating a second one.
+      const taskByKey = new Map<string, Task>();
+      for (const task of tasks) {
+        taskByKey.set(taskLookupKey(task.project_id, task.name), task);
+      }
 
       let newClients = 0;
       let newProjects = 0;
+      let newTasks = 0;
       let skipped = 0;
       let duplicates = 0;
       const sessionInserts: Omit<SessionInsert, "user_id">[] = [];
@@ -178,16 +198,15 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
 
         const startedAt = new Date(`${startDate}T${startTime}`).toISOString();
         const description = (row["Description"] ?? "").trim();
-        const name = description || t("import.noDescription");
+        const label = description || t("import.noDescription");
 
         // Dedup check: skip if this exact session already exists (or was already
         // accepted earlier in this same batch)
-        const dedupKey = `${startedAt}|${durationSeconds}|${name}`;
-        if (existingKeys.has(dedupKey)) {
+        const dedupKey = `${startedAt}|${durationSeconds}|${label}`;
+        if (existingKeys.has(dedupKey) || batchKeys.has(dedupKey)) {
           duplicates++;
           continue;
         }
-        existingKeys.add(dedupKey);
 
         const clientName = (row["Client"] ?? "").trim();
         const projectName = (row["Project"] ?? "").trim();
@@ -242,9 +261,43 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
         }
         // If project name exists but no client → project_id stays null (by design)
 
+        // ── Task resolution ──
+        // The row's text names a task: the task column when the file has one,
+        // the description column otherwise. An existing task of that project
+        // and title is linked, a new one is created — so a repeated import
+        // never makes a second task for the same work.
+        const title = rowTaskTitle(row);
+        const taskKey = title === null ? null : taskLookupKey(projectId, title);
+        const linked = taskKey === null ? undefined : taskByKey.get(taskKey);
+        const name = importedSessionName(linked ?? null, title, description, label);
+
+        // The name the session ends up with may differ from the label the row
+        // carries (a linked task can be titled differently), so the dedup key
+        // is checked once more before anything is written.
+        const finalKey = `${startedAt}|${durationSeconds}|${name}`;
+        if (finalKey !== dedupKey && (existingKeys.has(finalKey) || batchKeys.has(finalKey))) {
+          duplicates++;
+          continue;
+        }
+
+        let taskId: string | null = null;
+        if (title !== null && taskKey !== null) {
+          let task = linked;
+          if (!task) {
+            const created = await addTask(importedTask(title, projectId));
+            taskByKey.set(taskKey, created);
+            task = created;
+            newTasks++;
+          }
+          taskId = task.id;
+        }
+
+        batchKeys.add(`${startedAt}|${durationSeconds}|${name}`);
+
         sessionInserts.push({
           client_id: clientId,
           project_id: projectId,
+          task_id: taskId,
           name,
           notes: null,
           tags: tagArr,
@@ -264,6 +317,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
         sessions: sessionInserts.length,
         clients: newClients,
         projects: newProjects,
+        tasks: newTasks,
         skipped,
         duplicates,
       };
@@ -273,6 +327,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
         t("import.successSessions").replace("{n}", String(res.sessions)),
         res.clients > 0 ? t("import.successClients").replace("{k}", String(res.clients)) : null,
         res.projects > 0 ? t("import.successProjects").replace("{m}", String(res.projects)) : null,
+        res.tasks > 0 ? t("import.successTasks").replace("{k}", String(res.tasks)) : null,
         res.skipped > 0 ? t("import.successSkipped").replace("{s}", String(res.skipped)) : null,
         res.duplicates > 0 ? t("import.successDuplicates").replace("{d}", String(res.duplicates)) : null,
       ].filter(Boolean).join(", ");
@@ -318,6 +373,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
               {t("import.successSessions").replace("{n}", String(result.sessions))}
               {result.clients > 0 && <span className="font-normal text-muted-foreground">{", "}{t("import.successClients").replace("{k}", String(result.clients))}</span>}
               {result.projects > 0 && <span className="font-normal text-muted-foreground">{", "}{t("import.successProjects").replace("{m}", String(result.projects))}</span>}
+              {result.tasks > 0 && <span className="font-normal text-muted-foreground">{", "}{t("import.successTasks").replace("{k}", String(result.tasks))}</span>}
               {result.skipped > 0 && <span className="font-normal text-muted-foreground">{", "}{t("import.successSkipped").replace("{s}", String(result.skipped))}</span>}
               {result.duplicates > 0 && <span className="font-normal text-muted-foreground">{", "}{t("import.successDuplicates").replace("{d}", String(result.duplicates))}</span>}
             </p>

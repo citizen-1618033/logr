@@ -137,6 +137,8 @@ const app: Record<string, Record<string, string>> = {
     "tasks.pickerEmpty": "No tasks yet",
     "tasks.createOption": "Create task «{name}»",
     "tasks.clearTask": "Remove task",
+    // Import — the CSV import links its rows to tasks
+    "import.successTasks": "created {k} tasks",
     // Clients
     "clients.title": "Clients",
     "clients.new": "New Client",
@@ -555,6 +557,7 @@ const app: Record<string, Record<string, string>> = {
     "tasks.pickerEmpty": "Задач ще немає",
     "tasks.createOption": "Створити задачу «{name}»",
     "tasks.clearTask": "Прибрати задачу",
+    "import.successTasks": "створено {k} задач",
     "clients.title": "Клієнти",
     "clients.new": "Новий клієнт",
     "clients.edit": "Редагувати клієнта",
@@ -964,6 +967,7 @@ const app: Record<string, Record<string, string>> = {
     "tasks.pickerEmpty": "Задач пока нет",
     "tasks.createOption": "Создать задачу «{name}»",
     "tasks.clearTask": "Убрать задачу",
+    "import.successTasks": "создано {k} задач",
     "clients.title": "Клиенты",
     "clients.new": "Новый клиент",
     "clients.edit": "Редактировать",

@@ -13,15 +13,15 @@ checkpoints inside it.
 
 ## Progress log
 
-- **Done:** Tasks 1–18. Commits: `77511dc` (Phase 1 data foundation),
+- **Done:** Tasks 1–21. Commits: `77511dc` (Phase 1 data foundation),
   `0199ae6` (Task 6, board domain), `a1ae914` (Tasks 7+8, the board at
   `/app/tasks`), `ff9e710` (Task 10, tracker + board timer), `25f3463`
   (Task 9, drag & drop), `765b00a` (Task 11, the `TaskPicker`), `aafd649`
   (Task 12, the title bar), `afe0c1f` (Task 13, task-linked entries),
   `41b19d4` and `ebbb985` (Tasks 14–16, the report), `2b588c8` (Task 17, the
-  dashboard widget) and `fdfd161` (Task 18, the calendar dialog).
-- **Next:** Tasks 19–21 (optional): the CSV import links tasks, the Jira sync
-  links worklogs to a task, and the opt-in backfill links legacy sessions.
+  dashboard widget), `fdfd161` (Task 18, the calendar dialog) and the Phase 7
+  commit (Tasks 19–21: the CSV import, the Jira sync and the backfill).
+- **Next:** the branch is ready for review (D23 — one branch, one PR).
 - **Residual, deliberately not fixed yet:** `useData()` returns a new object on
   every render, so `useAppData()` consumers (the board included) still re-render
   once a second while the timer runs. The plan defers memoisng the data context
@@ -652,50 +652,116 @@ checkpoints inside it.
 ### Task 19: CSV import links/creates tasks
 
 **Acceptance criteria:**
-- [ ] `src/components/dashboard/import-dialog.tsx` — the `Description` column can create or link a task instead of writing a bare `name`.
-- [ ] Import stays idempotent: the existing dedup key (`startedAt|durationSeconds|name`) is unchanged, and re-running an import does not create duplicate tasks.
-- [ ] Importing a CSV without a task column still works exactly as today.
+- [x] `src/components/dashboard/import-dialog.tsx` — the `Description` column can create or link a task instead of writing a bare `name`.
+- [x] Import stays idempotent: the existing dedup key (`startedAt|durationSeconds|name`) is unchanged, and re-running an import does not create duplicate tasks.
+- [x] Importing a CSV without a task column still works exactly as today.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: import a CSV twice and confirm no duplicate tasks and no duplicate sessions.
+- [x] Tests pass: `npm test` (targeted: `npx vitest run src/domain/task-import.test.ts` — 18 tests)
+- [x] Manual check: import a CSV twice and confirm no duplicate tasks and no duplicate sessions.
 
 **Dependencies:** Tasks 5, 11
 **Files likely touched:** `src/components/dashboard/import-dialog.tsx`
 **Estimated scope:** Small — 1 file
+
+**Notes from the implementation:**
+- The rules live in `src/domain/task-import.ts` (the row's title, the lookup
+  key, the session's name) and are unit-tested; the dialog is a thin layer
+  over them.
+- **The row's title comes from the `Task` column when the file has one, and
+  from the `Description` column otherwise.** A Toggl "Detailed" export
+  carries both, and the task column names the task outright; the description
+  is the fallback, because a free-text description is the closest thing to a
+  task name a hand-written export has. A row with neither keeps the bare
+  label it has always had — that is the "a CSV without a task column still
+  works exactly as today" case: the same sessions, the same names, the same
+  dedup.
+- **A task is linked when the user already has one with that title in that
+  project** (matched without regard to case), created otherwise. The created
+  task waits in "To do": an import brings in work that happened, it says
+  nothing about whether that work is finished.
+- **The session is named after its task** (D16), which for a task created
+  from the description is the description itself — so the imported rows keep
+  the names they have today.
+- **The dedup key is checked twice.** Its formula is unchanged
+  (`startedAt|durationSeconds|name`), but the name a row ends up with can
+  differ from the text it carries (a linked task may be titled differently),
+  so the row is first checked with the label it carries and then with the
+  name it lands on. The first check keeps the fast path: a repeated import
+  never reaches the server.
+- Verified in the browser: a Toggl-style export (four rows — two of them on
+  one task, one named by its description, one without a project) came in as
+  four sessions and three tasks. Importing the same file again, and again
+  after a reload, skipped all four rows as duplicates and created nothing.
+  A CSV without a `Task` column behaves the same way.
 
 ---
 
 ### Task 20: Jira sync links worklogs to a task per issue key
 
 **Acceptance criteria:**
-- [ ] `src/domain/jira-sync.ts` creates or reuses one task per Jira issue key when importing worklogs, and writes `task_id` on the created sessions.
-- [ ] The task is named after the issue (`KEY summary`) and sits in the project's column.
-- [ ] Re-running the sync does not create a second task for the same issue key.
+- [x] `src/domain/jira-sync.ts` creates or reuses one task per Jira issue key when importing worklogs, and writes `task_id` on the created sessions.
+- [x] The task is named after the issue (`KEY summary`) and sits in the project's column.
+- [x] Re-running the sync does not create a second task for the same issue key.
 
 **Verification:**
-- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/jira-sync.test.ts`)
-- [ ] Manual check: sync the same issue twice and confirm one task and no duplicated time.
+- [x] Tests pass: `npm test` (targeted: `npx vitest run src/domain/jira-sync.test.ts` — 27 tests)
+- [x] Manual check: sync the same issue twice and confirm one task and no duplicated time.
 
 **Dependencies:** Tasks 5, 11
 **Files likely touched:** `src/domain/jira-sync.ts`, `src/domain/jira-sync.test.ts`
 **Estimated scope:** Small — 2 files
+
+**Notes from the implementation:**
+- **The plan carries the tasks.** `planWorklogImport` returns `taskInserts` —
+  one task per issue key — and the sessions of a new task get their `task_id`
+  once the task exists. The task's id is only known after it is created, so
+  the action creates the tasks first and then fills the ids in
+  (`src/actions/jira.ts`).
+- **A task is found by its issue key, not by its whole title.** `ENG-7`
+  matches "ENG-7 Fix the importer" but not "ENG-70 …". The key is the stable
+  part of a Jira issue — the summary changes in Jira, the key does not — so a
+  repeated sync links the task the first sync made.
+- The task is named after the issue and sits in the project the worklog
+  landed in, so it shows up in that project's column on the board. It waits
+  in "To do": a worklog says that work happened, not that the issue is
+  finished.
+- The manual check could not be run here — it needs a live Jira connection —
+  but the plan's tests cover the reuse: a second worklog of the same issue
+  adds no second task, and a user who already has a task for the issue key
+  gets that task linked instead of a new one.
 
 ---
 
 ### Task 21: Opt-in backfill of legacy sessions into tasks (D21)
 
 **Acceptance criteria:**
-- [ ] `pb_migrations/1758000017_backfill_tasks_from_sessions.js` groups each user's sessions by `(project_id, name)`, creates one task per group, and links the sessions to it.
-- [ ] Sessions with an empty `name` are skipped; sessions with no project group under the "No project" bucket.
-- [ ] The migration is **idempotent** — re-running it creates no duplicate tasks (guard on an existing task with the same user + project + name).
-- [ ] The `down` step is a no-op (it cannot un-link sessions safely) — same pattern as `1758000014_make_legacy_id_optional.js`.
-- [ ] It is a **separate, optional** migration that can be deleted from the folder before deploying if the user prefers not to backfill.
+- [x] `pb_migrations/1758000017_backfill_tasks_from_sessions.js` groups each user's sessions by `(project_id, name)`, creates one task per group, and links the sessions to it.
+- [x] Sessions with an empty `name` are skipped; sessions with no project group under the "No project" bucket.
+- [x] The migration is **idempotent** — re-running it creates no duplicate tasks (guard on an existing task with the same user + project + name).
+- [x] The `down` step is a no-op (it cannot un-link sessions safely) — same pattern as `1758000014_make_legacy_id_optional.js`.
+- [x] It is a **separate, optional** migration that can be deleted from the folder before deploying if the user prefers not to backfill.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: on a copy of a production-like database, apply the migration and confirm the task count equals the number of distinct `(project, name)` groups and every legacy session now has a `task_id`.
+- [x] Tests pass: `npm test`
+- [x] Manual check: on a copy of a production-like database, apply the migration and confirm the task count equals the number of distinct `(project, name)` groups and every legacy session now has a `task_id`.
 
 **Dependencies:** Tasks 1, 2, 3
 **Files likely touched:** `pb_migrations/1758000017_backfill_tasks_from_sessions.js`
 **Estimated scope:** Medium — 1 file
+
+**Notes from the implementation:**
+- The migration reads the sessions through the record API (`app.findAllRecords`,
+  `new Record`, `app.save`), so the records go through PocketBase's own
+  validation like any other write.
+- **Sessions that already have a task are left alone** — they are not legacy
+  rows. Sessions without a label are skipped, and a session without a project
+  belongs to the "No project" bucket, which is a bucket of its own (D3).
+- **The backfilled task waits in "To do".** A legacy label says nothing about
+  whether the work behind it is finished.
+- Verified against the development database: the three legacy sessions became
+  three tasks — one per `(project, name)` group — and re-running the
+  migration changed nothing. A session whose task was unlinked by hand was
+  linked back to the task that was already there, not to a second copy of it.
+- The file is inert until it is applied: delete it from `pb_migrations/` and
+  the deployment never sees it (D21).

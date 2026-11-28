@@ -112,6 +112,26 @@ thing depending on `tracker.seconds`.
 Board-wide lookups (project → task map, task → tracked seconds) are computed once per
 board render in `useMemo`, never per card.
 
+### The optional extensions
+
+Phase 7 never changes the model — it only fills the `sessions.task` relation from
+outside the app:
+
+- **The CSV import** (`src/domain/task-import.ts`) turns a row's text into a task:
+  the `Task` column when the file has one, the `Description` column otherwise. A
+  task the user already has (same project, same title) is linked; a new one is
+  created in "To do". The imported session is named after its task (D16).
+- **The Jira sync** (`src/domain/jira-sync.ts`) makes one task per Jira issue key.
+  The task is found by its **key**, not by its whole title: `ENG-7` matches
+  "ENG-7 Fix the importer" but not "ENG-70 …". The key is the stable part of a
+  Jira issue — the summary changes in Jira, the key does not — so a repeated sync
+  links the task the first sync made instead of piling up copies.
+- **The backfill** (`pb_migrations/1758000017_backfill_tasks_from_sessions.js`) is a
+  migration, and an optional one: delete the file before deploying and nothing
+  happens (D21). It groups the sessions that have no task by their user, project
+  and name, makes one task per group and links the sessions. It is idempotent and
+  its `down` step does nothing — the sessions cannot be un-linked safely.
+
 ---
 
 ## Task List
@@ -155,9 +175,9 @@ Full detail, acceptance criteria and verification steps: [`tasks/todo.md`](./tod
 
 ### Checkpoint: Complete
 ### Phase 7 — Optional extensions
-- [ ] Task 19: CSV import links/creates tasks
-- [ ] Task 20: Jira sync links worklogs to a task per issue key
-- [ ] Task 21: Opt-in backfill of legacy sessions into tasks
+- [x] Task 19: CSV import links/creates tasks
+- [x] Task 20: Jira sync links worklogs to a task per issue key
+- [x] Task 21: Opt-in backfill of legacy sessions into tasks
 
 ---
 

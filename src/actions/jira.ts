@@ -9,9 +9,11 @@ import {
   fromJiraProjectMapping,
   fromProject,
   fromSession,
+  fromTask,
   toClientRow,
   toJiraProjectMappingRow,
   toProjectRow,
+  toTaskRow,
   toUserSettingsRow,
 } from "@/lib/pocketbase-mappers";
 import {
@@ -391,7 +393,7 @@ export async function triggerSync(): Promise<JiraSyncSummary> {
     ];
   });
 
-  const [mappings, clientRecords, projectRecords, settingsRecord, importedRecords] = await Promise.all([
+  const [mappings, clientRecords, projectRecords, settingsRecord, importedRecords, taskRecords] = await Promise.all([
     listMappings(),
     pb.collection("clients").getFullList({ filter: `user = "${filterValue(userId)}"` }),
     pb.collection("projects").getFullList({ filter: `user = "${filterValue(userId)}"` }),
@@ -403,6 +405,7 @@ export async function triggerSync(): Promise<JiraSyncSummary> {
       filter: `user = "${filterValue(userId)}" && jira_worklog_id != ""`,
       fields: "jira_worklog_id",
     }),
+    pb.collection("tasks").getFullList({ filter: `user = "${filterValue(userId)}"` }),
   ]);
 
   const projects = projectRecords.map(toProjectRow);
@@ -415,8 +418,23 @@ export async function triggerSync(): Promise<JiraSyncSummary> {
       .filter(Boolean),
     clients: clientRecords.map(toClientRow),
     projects,
+    tasks: taskRecords.map(toTaskRow),
     settings: settingsRecord ? toUserSettingsRow(settingsRecord) : null,
   });
+
+  // One task per Jira issue key. The tasks are created before the sessions,
+  // because a session points at its task and the task's id is only known
+  // once it exists.
+  for (const taskPlan of plan.taskInserts) {
+    const record = await pb.collection("tasks").create({
+      ...fromTask({ ...taskPlan.task, user_id: userId }),
+      user: userId,
+    });
+    const task = toTaskRow(record);
+    for (const index of taskPlan.sessionIndexes) {
+      plan.inserts[index].task_id = task.id;
+    }
+  }
 
   let imported = 0;
   let skippedDuplicate = plan.skippedDuplicate;
