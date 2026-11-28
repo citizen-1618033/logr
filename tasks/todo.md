@@ -21,8 +21,8 @@ checkpoints inside it.
 `pb_migrations/1758000002_create_projects.js` and `1758000007_create_activities.js`.
 
 **Acceptance criteria:**
-- [ ] `pb_migrations/1758000015_create_tasks.js` follows the repo convention: `/// <reference path="../pb_data/types.d.ts" />`, `migrate(up, down)`, `new Collection({ type: "base", name: "tasks", ... })`, and a `down` step that deletes the collection.
-- [ ] Fields, in the repo's order (relations → scalars → autodate):
+- [x] `pb_migrations/1758000015_create_tasks.js` follows the repo convention: `/// <reference path="../pb_data/types.d.ts" />`, `migrate(up, down)`, `new Collection({ type: "base", name: "tasks", ... })`, and a `down` step that deletes the collection.
+- [x] Fields, in the repo's order (relations → scalars → autodate):
   - `user` — relation → `users`, required, `cascadeDelete: true`, `maxSelect: 1`
   - `project` — relation → `projects`, **optional**, `cascadeDelete: false`, `maxSelect: 1` (D3: "No project" is a valid bucket)
   - `name` — text, required
@@ -33,15 +33,15 @@ checkpoints inside it.
   - `due_date` — date, optional
   - `position` — number, optional
   - `created` / `updated` — autodate
-- [ ] `collectionId` values are resolved with `app.findCollectionByNameOrId(...)` — never hand-written.
-- [ ] API rules match every owned collection: `listRule`/`viewRule`/`updateRule`/`deleteRule` = `"user = @request.auth.id"`, `createRule` = `'@request.auth.id != "" && user = @request.auth.id'`.
-- [ ] Indexes: `idx_tasks_user`, `idx_tasks_project`, `idx_tasks_status`.
-- [ ] No `client` field (D4 — the client is derived from the project) and no `legacy_id` / `original_created_at` (the collection is never imported from the legacy Postgres database).
+- [x] `collectionId` values are resolved with `app.findCollectionByNameOrId(...)` — never hand-written.
+- [x] API rules match every owned collection: `listRule`/`viewRule`/`updateRule`/`deleteRule` = `"user = @request.auth.id"`, `createRule` = `'@request.auth.id != "" && user = @request.auth.id'`.
+- [x] Indexes: `idx_tasks_user`, `idx_tasks_project`, `idx_tasks_status`.
+- [x] No `client` field (D4 — the client is derived from the project) and no `legacy_id` / `original_created_at` (the collection is never imported from the legacy Postgres database).
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: `docker compose up -d`; in the PocketBase admin UI confirm the `tasks` collection, its fields and rules; confirm the `down` migration removes it cleanly on rollback.
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: `docker compose up -d`; in the PocketBase admin UI confirm the `tasks` collection, its fields and rules; confirm the `down` migration removes it cleanly on rollback.
 
 **Dependencies:** None
 **Files likely touched:** `pb_migrations/1758000015_create_tasks.js`
@@ -54,15 +54,15 @@ checkpoints inside it.
 **Description:** Add the optional `task` relation to `sessions` so time entries can point at a task.
 
 **Acceptance criteria:**
-- [ ] `pb_migrations/1758000016_add_session_task.js` adds `{ type: "relation", name: "task", required: false, collectionId: tasks.id, cascadeDelete: false, maxSelect: 1 }` to the `sessions` collection, following the "add field" pattern of `1758000012_add_session_jira_worklog_id.js` (`collection.fields.add(new Field({...}))` then `app.save(collection)`).
-- [ ] Index `CREATE INDEX idx_sessions_task ON sessions (task)` is added.
-- [ ] `cascadeDelete` is `false` — deleting a task must never delete tracked time (D17).
-- [ ] The `down` step removes the field and the index.
-- [ ] Existing sessions are unaffected (the field is optional and defaults to blank).
+- [x] `pb_migrations/1758000016_add_session_task.js` adds `{ type: "relation", name: "task", required: false, collectionId: tasks.id, cascadeDelete: false, maxSelect: 1 }` to the `sessions` collection, following the "add field" pattern of `1758000012_add_session_jira_worklog_id.js` (`collection.fields.add(new Field({...}))` then `app.save(collection)`).
+- [x] Index `CREATE INDEX idx_sessions_task ON sessions (task)` is added.
+- [x] `cascadeDelete` is `false` — deleting a task must never delete tracked time (D17).
+- [x] The `down` step removes the field and the index.
+- [x] Existing sessions are unaffected (the field is optional and defaults to blank).
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: with the migration applied, every pre-existing session still lists and has `task === ""`.
+- [x] Tests pass: `npm test`
+- [x] Manual check: with the migration applied, every pre-existing session still lists and has `task === ""`.
 
 **Dependencies:** Task 1
 **Files likely touched:** `pb_migrations/1758000016_add_session_task.js`
@@ -75,7 +75,7 @@ checkpoints inside it.
 **Description:** Add the `Task` row type and the record ↔ row translation layer, and add `task_id` to `Session`.
 
 **Acceptance criteria:**
-- [ ] `src/types/database.ts` gains `export type TaskStatus = "backlog" | "todo" | "in_progress" | "review" | "done"`, `export type TaskPriority = "low" | "normal" | "high" | "urgent"`, and:
+- [x] `src/types/database.ts` gains `export type TaskStatus = "backlog" | "todo" | "in_progress" | "review" | "done"`, `export type TaskPriority = "low" | "normal" | "high" | "urgent"`, and:
   ```ts
   export interface Task {
     id: string;
@@ -92,17 +92,17 @@ checkpoints inside it.
     updated_at: string;
   }
   ```
-- [ ] `TaskInsert` / `TaskUpdate` follow the `ProjectInsert` / `ProjectUpdate` pattern (`src/types/database.ts:171-174`).
-- [ ] `Session` gains `task_id: string | null`.
-- [ ] `SessionInsert` stays permissive: `task_id` must be **optional** on insert (existing call sites don't pass it yet) — `SessionInsert` becomes `Omit<Session, "id" | "created_at" | "jira_worklog_id" | "task_id"> & { jira_worklog_id?: string | null; task_id?: string | null }`.
-- [ ] `src/lib/pocketbase-mappers.ts` gains `toTaskRow(record)` and `fromTask(data)` following `toProjectRow` / `fromProject` (`src/lib/pocketbase-mappers.ts:139-166`): PB relation names `user`/`project` map to row names `user_id`/`project_id`; `defined()` drops `undefined` so partial updates never blank a field.
-- [ ] `toSessionRow` returns `task_id: str(r.task)`.
-- [ ] `fromSession` writes `task: data.task_id === undefined ? undefined : data.task_id ?? ""` — matching the existing `client` / `project` handling exactly (PB stores a null relation as `""`, not `null`).
-- [ ] `toTaskRow` maps `due_date` through `toIsoOrNull` and `position` / `estimate_minutes` through `num`.
+- [x] `TaskInsert` / `TaskUpdate` follow the `ProjectInsert` / `ProjectUpdate` pattern (`src/types/database.ts:171-174`).
+- [x] `Session` gains `task_id: string | null`.
+- [x] `SessionInsert` stays permissive: `task_id` must be **optional** on insert (existing call sites don't pass it yet) — `SessionInsert` becomes `Omit<Session, "id" | "created_at" | "jira_worklog_id" | "task_id"> & { jira_worklog_id?: string | null; task_id?: string | null }`.
+- [x] `src/lib/pocketbase-mappers.ts` gains `toTaskRow(record)` and `fromTask(data)` following `toProjectRow` / `fromProject` (`src/lib/pocketbase-mappers.ts:139-166`): PB relation names `user`/`project` map to row names `user_id`/`project_id`; `defined()` drops `undefined` so partial updates never blank a field.
+- [x] `toSessionRow` returns `task_id: str(r.task)`.
+- [x] `fromSession` writes `task: data.task_id === undefined ? undefined : data.task_id ?? ""` — matching the existing `client` / `project` handling exactly (PB stores a null relation as `""`, not `null`).
+- [x] `toTaskRow` maps `due_date` through `toIsoOrNull` and `position` / `estimate_minutes` through `num`.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Type check passes: `npm run typecheck` — no existing call site breaks.
+- [x] Tests pass: `npm test`
+- [x] Type check passes: `npm run typecheck` — no existing call site breaks.
 
 **Dependencies:** Tasks 1–2
 **Files likely touched:** `src/types/database.ts`, `src/lib/pocketbase-mappers.ts`
@@ -115,16 +115,16 @@ checkpoints inside it.
 **Description:** Server actions for the `tasks` collection, mirroring `src/actions/projects.ts` exactly, plus the unlink-on-delete behaviour (D17).
 
 **Acceptance criteria:**
-- [ ] `src/actions/tasks.ts` follows the `src/actions/projects.ts` template in shape: `"use server"`, `getAuthedPb()`, `filterValue(userId)` in every filter, `pb.collection("tasks")`, `toTaskRow` / `fromTask` for every conversion, `getFullList` with a `sort` for `list()`, and `export { remove as delete }`.
-- [ ] `create()` overrides `user` with the authenticated `userId` server-side — a client-supplied `user_id` can never win.
-- [ ] `delete(id)` **unlinks sessions first**: list the sessions whose `task` is this id, blank their `task` relation, then delete the task. The tracked time and the session's original `name` are preserved.
-- [ ] A `move(id, status, position)` action exists for the board, or `update` covers those fields.
-- [ ] `src/actions/index.ts` gains `export * as tasksApi from "./tasks";`.
+- [x] `src/actions/tasks.ts` follows the `src/actions/projects.ts` template in shape: `"use server"`, `getAuthedPb()`, `filterValue(userId)` in every filter, `pb.collection("tasks")`, `toTaskRow` / `fromTask` for every conversion, `getFullList` with a `sort` for `list()`, and `export { remove as delete }`.
+- [x] `create()` overrides `user` with the authenticated `userId` server-side — a client-supplied `user_id` can never win.
+- [x] `delete(id)` **unlinks sessions first**: list the sessions whose `task` is this id, blank their `task` relation, then delete the task. The tracked time and the session's original `name` are preserved.
+- [x] A `move(id, status, position)` action exists for the board, or `update` covers those fields.
+- [x] `src/actions/index.ts` gains `export * as tasksApi from "./tasks";`.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: create a task, link a session to it, delete the task — the session survives with a blank `task` and its original name.
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: create a task, link a session to it, delete the task — the session survives with a blank `task` and its original name.
 
 **Dependencies:** Task 3
 **Files likely touched:** `src/actions/tasks.ts`, `src/actions/index.ts`
@@ -137,17 +137,17 @@ checkpoints inside it.
 **Description:** Fetch and mutate tasks from `src/hooks/use-data.ts`, the single client data layer.
 
 **Acceptance criteria:**
-- [ ] `tasks` is fetched as an additional member of the `Promise.all` in `load()` (`src/hooks/use-data.ts:37-45`) — every table is fetched in parallel on mount.
-- [ ] `addTask`, `updateTask`, `deleteTask` follow the repo's optimistic-patch pattern: await the server action, then patch the local slice (`setTasks((prev) => ...)`).
-- [ ] `getTaskById(id)` and `getTasksByProject(projectId)` lookups are provided.
-- [ ] `tasks` and the new callbacks are exposed on the object returned by `useData()` (`src/hooks/use-data.ts:219-228`).
-- [ ] `deleteTask` also clears `task_id` on any session that referenced it in local state, so the UI never shows a dangling task.
-- [ ] The data context value is **not** restructured here (it is currently un-memoised); that is a separate follow-up noted in the plan's risk table.
+- [x] `tasks` is fetched as an additional member of the `Promise.all` in `load()` (`src/hooks/use-data.ts:37-45`) — every table is fetched in parallel on mount.
+- [x] `addTask`, `updateTask`, `deleteTask` follow the repo's optimistic-patch pattern: await the server action, then patch the local slice (`setTasks((prev) => ...)`).
+- [x] `getTaskById(id)` and `getTasksByProject(projectId)` lookups are provided.
+- [x] `tasks` and the new callbacks are exposed on the object returned by `useData()` (`src/hooks/use-data.ts:219-228`).
+- [x] `deleteTask` also clears `task_id` on any session that referenced it in local state, so the UI never shows a dangling task.
+- [x] The data context value is **not** restructured here (it is currently un-memoised); that is a separate follow-up noted in the plan's risk table.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Type check passes: `npm run typecheck`
-- [ ] Manual check: the app boots, `useAppData().tasks` is populated, and a task created through the context appears in the list without a full reload.
+- [x] Tests pass: `npm test`
+- [x] Type check passes: `npm run typecheck`
+- [x] Manual check: the app boots, `useAppData().tasks` is populated, and a task created through the context appears in the list without a full reload.
 
 **Dependencies:** Task 4
 **Files likely touched:** `src/hooks/use-data.ts`
@@ -156,8 +156,8 @@ checkpoints inside it.
 ---
 
 ### Checkpoint: Foundation
-- [ ] `npm run check` passes
-- [ ] Migrations apply cleanly on a fresh PocketBase volume
+- [x] `npm run check` passes
+- [x] Migrations apply cleanly on a fresh PocketBase volume
 - [ ] A task can be created, updated and deleted through the server actions
 - [ ] Review with human before proceeding
 
@@ -170,18 +170,18 @@ checkpoints inside it.
 **Description:** A pure module with all the board's behaviour, unit-tested, following the repo's `src/domain/*` pattern.
 
 **Acceptance criteria:**
-- [ ] `src/domain/task-board.ts` exports `TASK_STATUSES: TaskStatus[]` = `["backlog","todo","in_progress","review","done"]` (D2).
-- [ ] `groupTasksByStatus(tasks, { projectId, search })` returns `Record<TaskStatus, Task[]>` — filtered by project (including an explicit "no project" bucket) and by case-insensitive name/description search, each column sorted by `position` then `created_at`.
-- [ ] `trackedSecondsByTask(sessions)` returns `Map<taskId, seconds>` summing `duration_seconds` per `task_id` (sessions with `task_id === null` are ignored).
-- [ ] `moveTask(tasks, taskId, toStatus, toIndex)` returns the new full ordering — the moved task at `toIndex` in `toStatus`, the rest shifted — and reports which tasks changed status and/or position.
-- [ ] `nextPosition(tasks, status)` returns the next free position for a column.
-- [ ] `sortTasks(tasks, sort)` supports `position`, `priority` and `due_date` (D6: overdue is **not** an automatic re-sort, but the user can sort by it).
-- [ ] All functions are pure, take explicit inputs and return new values — no mutation of the arguments.
-- [ ] `src/domain/task-board.test.ts` covers: grouping and ordering, the project filter including "no project", the search filter, tracked-time rollup, `moveTask` for a move within a column / across columns / to the end, and `nextPosition`.
+- [x] `src/domain/task-board.ts` exports `TASK_STATUSES: TaskStatus[]` = `["backlog","todo","in_progress","review","done"]` (D2).
+- [x] `groupTasksByStatus(tasks, { projectId, search })` returns `Record<TaskStatus, Task[]>` — filtered by project (including an explicit "no project" bucket) and by case-insensitive name/description search, each column sorted by `position` then `created_at`.
+- [x] `trackedSecondsByTask(sessions)` returns `Map<taskId, seconds>` summing `duration_seconds` per `task_id` (sessions with `task_id === null` are ignored).
+- [x] `moveTask(tasks, taskId, toStatus, toIndex)` returns the new full ordering — the moved task at `toIndex` in `toStatus`, the rest shifted — and reports which tasks changed status and/or position.
+- [x] `nextPosition(tasks, status)` returns the next free position for a column.
+- [x] `sortTasks(tasks, sort)` supports `position`, `priority` and `due_date` (D6: overdue is **not** an automatic re-sort, but the user can sort by it).
+- [x] All functions are pure, take explicit inputs and return new values — no mutation of the arguments.
+- [x] `src/domain/task-board.test.ts` covers: grouping and ordering, the project filter including "no project", the search filter, tracked-time rollup, `moveTask` for a move within a column / across columns / to the end, and `nextPosition`.
 
 **Verification:**
-- [ ] Tests pass: `npm test` (targeted: `npx vitest run src/domain/task-board.test.ts`)
-- [ ] Type check passes: `npm run typecheck`
+- [x] Tests pass: `npm test` (targeted: `npx vitest run src/domain/task-board.test.ts`)
+- [x] Type check passes: `npm run typecheck`
 
 **Dependencies:** Task 3
 **Files likely touched:** `src/domain/task-board.ts`, `src/domain/task-board.test.ts`
