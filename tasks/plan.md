@@ -119,39 +119,39 @@ board render in `useMemo`, never per card.
 Full detail, acceptance criteria and verification steps: [`tasks/todo.md`](./todo.md).
 
 ### Phase 1 — Data foundation
-- [ ] Task 1: `tasks` collection migration
-- [ ] Task 2: `sessions.task` relation migration
-- [ ] Task 3: Task row types + PocketBase mappers
-- [ ] Task 4: Task server actions (including unlink-on-delete)
-- [ ] Task 5: Wire tasks into the data context
+- [x] Task 1: `tasks` collection migration
+- [x] Task 2: `sessions.task` relation migration
+- [x] Task 3: Task row types + PocketBase mappers
+- [x] Task 4: Task server actions (including unlink-on-delete)
+- [x] Task 5: Wire tasks into the data context
 
 ### Checkpoint: Foundation
 ### Phase 2 — The board
-- [ ] Task 6: Board domain logic (`src/domain/task-board.ts`) + tests
-- [ ] Task 7: Task dialog, board UI, route, nav entry, i18n
-- [ ] Task 8: Move tasks between columns (status + position persistence)
+- [x] Task 6: Board domain logic (`src/domain/task-board.ts`) + tests
+- [x] Task 7: Task dialog, board UI, route, nav entry, i18n
+- [x] Task 8: Move tasks between columns (status + position persistence)
 
 ### Checkpoint: Board
 ### Phase 3 — Drag & drop
-- [ ] Task 9: `@dnd-kit` board drag & drop
+- [x] Task 9: `@dnd-kit` board drag & drop
 
 ### Checkpoint: Drag & drop
 ### Phase 4 — Time tracked against a task
-- [ ] Task 10: Persist the running task; `buildSession` writes `task_id`
-- [ ] Task 11: `TaskPicker` combobox component
-- [ ] Task 12: Title-bar timer uses the task picker
-- [ ] Task 13: Manual entry + session form use the picker; sessions filter by task id
+- [x] Task 10: Persist the running task; `buildSession` writes `task_id`
+- [x] Task 11: `TaskPicker` combobox component
+- [x] Task 12: Title-bar timer uses the task picker
+- [x] Task 13: Manual entry + session form use the picker; sessions filter by task id
 
 ### Checkpoint: Tracking
 ### Phase 5 — Tasks in the report
-- [ ] Task 14: `report-share` — task breakdown, `taskName`, v2 payload with v1 compat
-- [ ] Task 15: Shared report page shows the task breakdown
-- [ ] Task 16: Reports list + billable widget pass tasks in; CSV gains a Task column
+- [x] Task 14: `report-share` — task breakdown, `taskName`, v2 payload with v1 compat
+- [x] Task 15: Shared report page shows the task breakdown
+- [x] Task 16: Reports list + billable widget pass tasks in; CSV gains a Task column
 
 ### Checkpoint: Report
 ### Phase 6 — Dashboard + remaining surfaces
-- [ ] Task 17: Dashboard "Projects & tasks" widget uses real tasks
-- [ ] Task 18: Session edit dialog / calendar dialog match by task id
+- [x] Task 17: Dashboard "Projects & tasks" widget uses real tasks
+- [x] Task 18: Session edit dialog / calendar dialog match by task id
 
 ### Checkpoint: Complete
 ### Phase 7 — Optional extensions
