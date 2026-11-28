@@ -209,6 +209,8 @@ export function fromSession(data: SessionInsert | SessionUpdate): Record<string,
 
 // ── Tasks ──
 
+/** PocketBase reports an unset number field as 0. A zero-minute estimate is
+ *  meaningless, so it reads as "no estimate" rather than an empty clock. */
 export function toTaskRow(r: RecordModel): Task {
   return {
     id: r.id,
@@ -218,7 +220,7 @@ export function toTaskRow(r: RecordModel): Task {
     description: str(r.description),
     status: (str(r.status) ?? "todo") as TaskStatus,
     priority: str(r.priority) as TaskPriority | null,
-    estimate_minutes: num(r.estimate_minutes),
+    estimate_minutes: num(r.estimate_minutes) || null,
     due_date: toIsoOrNull(r.due_date),
     position: num(r.position),
     created_at: createdAt(r),
@@ -236,7 +238,7 @@ export function fromTask(data: TaskInsert | TaskUpdate): Record<string, unknown>
     status: data.status,
     priority: data.priority === undefined ? undefined : data.priority ?? "",
     estimate_minutes: data.estimate_minutes,
-    due_date: data.due_date,
+    due_date: data.due_date === undefined ? undefined : data.due_date ?? "",
     position: data.position,
   });
 }

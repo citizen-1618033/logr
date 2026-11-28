@@ -54,6 +54,12 @@ function columnTasks(tasks: Task[], status: TaskStatus): Task[] {
   return tasks.filter((t) => t.status === status);
 }
 
+/** The column's tasks in board order. The caller's list is not ordered — the
+ *  server hands it over newest-first — so a move must sort before it slices. */
+function orderedColumn(tasks: Task[], status: TaskStatus): Task[] {
+  return sortTasks(columnTasks(tasks, status), "position");
+}
+
 /**
  * The tasks the board shows, split into one bucket per column. Each column is
  * ordered by the requested sort; "position" falls back to age so a column
@@ -199,10 +205,10 @@ export function moveTask(
   if (!moving) return { tasks, updates: [] };
 
   const sameColumn = moving.status === toStatus;
-  const sourceColumn = columnTasks(tasks, moving.status).filter((t) => t.id !== taskId);
+  const sourceColumn = orderedColumn(tasks, moving.status).filter((t) => t.id !== taskId);
   const targetColumn = sameColumn
     ? sourceColumn
-    : columnTasks(tasks, toStatus).filter((t) => t.id !== taskId);
+    : orderedColumn(tasks, toStatus).filter((t) => t.id !== taskId);
 
   const insertAt = Math.max(0, Math.min(toIndex, targetColumn.length));
   const orderedTarget = [...targetColumn];

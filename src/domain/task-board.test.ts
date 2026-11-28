@@ -169,6 +169,19 @@ describe("moveTask", () => {
     expect(todo.map((t) => t.id)).toEqual(["b", "c", "a"]);
   });
 
+  it("moves a task inside a column the list does not keep in board order", () => {
+    // The server hands the list over newest-first; a move must still use the
+    // column's own order, not the order of the array.
+    const tasks = [
+      task({ id: "c", position: 2 }),
+      task({ id: "a", position: 0 }),
+      task({ id: "b", position: 1 }),
+    ];
+    const result = moveTask(tasks, "c", "todo", 0);
+    const todo = groupTasksByStatus(result.tasks, { project: ALL, search: "" }).todo;
+    expect(todo.map((t) => t.id)).toEqual(["c", "a", "b"]);
+  });
+
   it("moves a task up inside its own column", () => {
     const tasks = column(["a", "b", "c"]);
     const result = moveTask(tasks, "c", "todo", 0);

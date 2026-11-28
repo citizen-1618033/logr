@@ -194,21 +194,21 @@ checkpoints inside it.
 **Description:** The visible board: five columns of task cards, a create/edit dialog, and the `/app/tasks` route.
 
 **Acceptance criteria:**
-- [ ] `src/app/app/tasks/page.tsx` follows the 5-line route → shared-component pattern used by every other section (`src/app/app/projects/page.tsx`).
-- [ ] `src/components/tasks/task-board.tsx` renders one column per status, each with a header (title, count, total tracked time) and a drop target.
-- [ ] `src/components/tasks/task-card.tsx` shows the task title, project chip, priority dot, tracked time (from `trackedSecondsByTask`), estimate, due date (red when overdue), and a "Move to" menu.
-- [ ] `src/components/tasks/task-dialog.tsx` creates and edits a task: title, description, project (including "No project"), status, priority, estimate, due date. It uses the existing `Dialog`, `FormField`, `Input`, `Select` and `Button` primitives (`src/components/ui/`).
-- [ ] The board has a **project filter including "No project"**, a **search field**, a **sort** (position / priority / due date) and a **"New task"** button (D14).
-- [ ] The board's "New task" dialog defaults to status `todo` (D10 applies only to the timer's create row).
-- [ ] `src/components/layout/app-rail.tsx` gains a nav entry for `/app/tasks` (a `lucide-react` kanban icon — verify the exact export exists in the pinned version, e.g. `SquareKanban`).
-- [ ] New i18n keys are added to `src/i18n/app.ts` in **all three** locale blocks (`en`, `uk`, `ru`) — `sidebar.tasks`, `tasks.*` (title, new, edit, delete, empty, emptyColumn, searchPlaceholder, filterProject, allProjects, noProject, name, description, status, priority, dueDate, estimate, tracked, startTimer, moveTo, noTask, createTask, column titles, deleteConfirm, toasts).
-- [ ] New keys are **not** added to `src/i18n/dashboard.ts` — `getAppTranslations` merges `app.ts` then `dashboard.ts` and `dashboard.ts` wins on collisions (`src/i18n/app.ts:1075-1084`).
+- [x] `src/app/app/tasks/page.tsx` follows the 5-line route → shared-component pattern used by every other section (`src/app/app/projects/page.tsx`).
+- [x] `src/components/tasks/task-board.tsx` renders one column per status, each with a header (title, count, total tracked time) and a drop target.
+- [x] `src/components/tasks/task-card.tsx` shows the task title, project chip, priority dot, tracked time (from `trackedSecondsByTask`), estimate, due date (red when overdue), and a "Move to" menu.
+- [x] `src/components/tasks/task-dialog.tsx` creates and edits a task: title, description, project (including "No project"), status, priority, estimate, due date. It uses the existing `Dialog`, `FormField`, `Input`, `Select` and `Button` primitives (`src/components/ui/`).
+- [x] The board has a **project filter including "No project"**, a **search field**, a **sort** (position / priority / due date) and a **"New task"** button (D14).
+- [x] The board's "New task" dialog defaults to status `todo` (D10 applies only to the timer's create row).
+- [x] `src/components/layout/app-rail.tsx` gains a nav entry for `/app/tasks` (a `lucide-react` kanban icon — verify the exact export exists in the pinned version, e.g. `SquareKanban`).
+- [x] New i18n keys are added to `src/i18n/app.ts` in **all three** locale blocks (`en`, `uk`, `ru`) — `sidebar.tasks`, `tasks.*` (title, new, edit, delete, empty, emptyColumn, searchPlaceholder, filterProject, allProjects, noProject, name, description, status, priority, dueDate, estimate, tracked, startTimer, moveTo, noTask, createTask, column titles, deleteConfirm, toasts).
+- [x] New keys are **not** added to `src/i18n/dashboard.ts` — `getAppTranslations` merges `app.ts` then `dashboard.ts` and `dashboard.ts` wins on collisions (`src/i18n/app.ts:1075-1084`).
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Type check passes: `npm run typecheck`
-- [ ] Lint passes: `npm run lint`
-- [ ] Manual check: `/app/tasks` renders five columns; a task can be created, edited and deleted; the nav entry highlights when the route is active; switching language to uk and ru shows translated labels with no raw keys.
+- [x] Tests pass: `npm test`
+- [x] Type check passes: `npm run typecheck`
+- [x] Lint passes: `npm run lint`
+- [x] Manual check: `/app/tasks` renders five columns; a task can be created, edited and deleted; the nav entry highlights when the route is active; switching language to uk and ru shows translated labels with no raw keys.
 
 **Dependencies:** Tasks 5, 6
 **Files likely touched:** `src/app/app/tasks/page.tsx`, `src/components/tasks/task-board.tsx`, `src/components/tasks/task-column.tsx`, `src/components/tasks/task-card.tsx`, `src/components/tasks/task-dialog.tsx`, `src/components/layout/app-rail.tsx`, `src/i18n/app.ts`
@@ -221,19 +221,34 @@ checkpoints inside it.
 **Description:** Persist status and ordering when a task moves, with a keyboard/screen-reader path that does not require dragging.
 
 **Acceptance criteria:**
-- [ ] Every task card offers a "Move to" action listing the other columns and left/right reorder within the current column — the board is fully operable without dragging (D15).
-- [ ] Moving a task updates `status` and the `position` of every task whose position shifted, and persists via the server action.
-- [ ] The move is applied **optimistically** (local state first, server call after) and rolled back with an error toast if the server call fails — deliberately different from the repo's await-then-patch pattern, because a drag must feel instant. The deviation is documented in the code.
-- [ ] Positions are renumbered deterministically (0..n-1 within a column) so ordering never depends on tie-breaks.
-- [ ] Moving a task to "done" does not delete it and does not touch any linked sessions.
+- [x] Every task card offers a "Move to" action listing the other columns and left/right reorder within the current column — the board is fully operable without dragging (D15).
+- [x] Moving a task updates `status` and the `position` of every task whose position shifted, and persists via the server action.
+- [x] The move is applied **optimistically** (local state first, server call after) and rolled back with an error toast if the server call fails — deliberately different from the repo's await-then-patch pattern, because a drag must feel instant. The deviation is documented in the code.
+- [x] Positions are renumbered deterministically (0..n-1 within a column) so ordering never depends on tie-breaks.
+- [x] Moving a task to "done" does not delete it and does not touch any linked sessions.
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: move a task between columns, reload the page, confirm the column and ordering persisted; simulate a failed request and confirm the task snaps back with an error toast.
+- [x] Tests pass: `npm test`
+- [x] Manual check: move a task between columns, reload the page, confirm the column and ordering persisted; simulate a failed request and confirm the task snaps back with an error toast.
 
 **Dependencies:** Tasks 6, 7
 **Files likely touched:** `src/components/tasks/task-card.tsx`, `src/components/tasks/task-board.tsx`, `src/hooks/use-data.ts`
 **Estimated scope:** Medium — 3 files
+
+**Notes from the implementation:**
+- The board drives the timer (D11) **lands with Task 10**, not here: the timer
+  cannot point at a task until the tracker knows what a task is. Task 10 adds
+  `tracker.taskId` / `setTaskId`, and the board then calls `setTaskId` when a
+  card enters or leaves `in_progress`.
+- The card's "Move up" / "Move down" are disabled unless the board is sorted
+  by position. Under a priority or due-date sort the order on screen is a
+  view, not the stored order, so "move up" would have nothing to move.
+- PocketBase reports an unset number field as `0`, so an unset
+  `estimate_minutes` reads back as `0`. The mapper turns that into `null` —
+  a zero-minute estimate is meaningless, and the card showed an empty clock.
+- `moveTask` orders a column by `position` before slicing it. The server
+  lists tasks newest-first, so the raw array order is not the board order;
+  sorting first is what makes "move up" mean what it says.
 
 ---
 

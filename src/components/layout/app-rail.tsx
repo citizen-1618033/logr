@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Settings,
+  SquareKanban,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -35,6 +36,7 @@ export const NAV: readonly { href: string; labelKey: string; icon: LucideIcon }[
   { href: "/app/overview", labelKey: "nav.overview", icon: LayoutDashboard },
   { href: "/app/sessions", labelKey: "sidebar.sessions", icon: ListChecks },
   { href: "/app/projects", labelKey: "sidebar.projects", icon: FolderKanban },
+  { href: "/app/tasks", labelKey: "sidebar.tasks", icon: SquareKanban },
   { href: "/app/clients", labelKey: "sidebar.clients", icon: Users },
   { href: "/app/invoices", labelKey: "sidebar.invoices", icon: FileText },
   { href: "/app/reports", labelKey: "sidebar.reports", icon: BarChart3 },

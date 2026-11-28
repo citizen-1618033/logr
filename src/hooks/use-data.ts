@@ -5,13 +5,14 @@ import {
   settingsApi, clientsApi, projectsApi, sessionsApi,
   invoicesApi, invoiceItemsApi, activitiesApi, tasksApi,
 } from "@/actions";
+import { moveTask, type TaskMoveResult } from "@/domain/task-board";
 import type {
   UserSettings, Client, Project, Session, Invoice, InvoiceItem,
   Activity, Task,
   ClientInsert, ClientUpdate, ProjectInsert, ProjectUpdate,
   SessionInsert, SessionUpdate, InvoiceInsert, InvoiceUpdate,
   InvoiceItemInsert, ActivityInsert, UserSettingsUpdate,
-  TaskInsert, TaskUpdate,
+  TaskInsert, TaskUpdate, TaskStatus,
 } from "@/types/database";
 
 export function useData() {
@@ -234,6 +235,30 @@ export function useData() {
     );
   }, []);
 
+  /** Apply a board move: the task lands in another column or at another
+   *  position, the tasks around it shift, and every change is persisted.
+   *  The local list is patched first so the board responds instantly; a
+   *  failed save puts the list back. Deliberately different from the
+   *  await-then-patch pattern the rest of the app uses — a move that waits
+   *  for the round trip visibly lags behind the pointer. */
+  const moveTasks = useCallback(
+    async (taskId: string, toStatus: TaskStatus, toIndex: number): Promise<TaskMoveResult> => {
+      const previous = tasks;
+      const { tasks: next, updates } = moveTask(previous, taskId, toStatus, toIndex);
+      setTasks(next);
+      try {
+        for (const update of updates) {
+          await tasksApi.update(update.id, { status: update.status, position: update.position });
+        }
+      } catch (err) {
+        setTasks(previous);
+        throw err;
+      }
+      return { tasks: next, updates };
+    },
+    [tasks],
+  );
+
   // ── Lookups ──
 
   const getProjectById = useCallback((id: string | null) => projects.find((p) => p.id === id), [projects]);
@@ -256,7 +281,7 @@ export function useData() {
     sessions, addSession, addSessionsBulk, updateSession, deleteSession,
     invoices, addInvoice, updateInvoice, updateInvoiceWithItems, deleteInvoice, getInvoiceItems, billedSessionIds,
     activities, addActivity, deleteActivity, getActivitiesByClient,
-    tasks, addTask, updateTask, deleteTask, getTaskById, getTasksByProject,
+    tasks, addTask, updateTask, deleteTask, moveTasks, getTaskById, getTasksByProject,
     ...timer,
   };
 }
