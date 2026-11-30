@@ -1,13 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { Markdown } from "@/components/shared/markdown";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { segmentedList, segmentedTab } from "@/components/ui/segmented";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { useAppData } from "@/contexts/data-context";
+import { useTracker } from "@/contexts/tracker-context";
 import { TASK_STATUSES, nextPosition } from "@/domain/task-board";
 import { useT } from "@/i18n";
 import type { Task, TaskPriority, TaskStatus } from "@/types/database";
@@ -29,11 +34,19 @@ const PRIORITY_LABEL_KEY: Record<TaskPriority, string> = {
  *  choice rather than leaving the field empty. */
 function TaskForm({ task, onClose }: { task?: Task; onClose: () => void }) {
   const { tasks, projects, addTask, updateTask } = useAppData();
+  const tracker = useTracker();
   const { toast } = useToast();
   const t = useT();
+  const descriptionId = useId();
+  const descriptionLabelId = `${descriptionId}-label`;
   const [name, setName] = useState(task?.name ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
-  const [projectId, setProjectId] = useState<string | null>(task?.project_id ?? null);
+  const [descriptionMode, setDescriptionMode] = useState<"write" | "preview">("write");
+  // A new task starts in the project the timer points at — the one the user
+  // is working on right now. An edited task keeps the project it has.
+  const [projectId, setProjectId] = useState<string | null>(
+    task ? task.project_id : tracker.projectId,
+  );
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? "todo");
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "normal");
   const [estimate, setEstimate] = useState(task?.estimate_minutes === null || task?.estimate_minutes === undefined ? "" : String(task.estimate_minutes));
@@ -78,9 +91,54 @@ function TaskForm({ task, onClose }: { task?: Task; onClose: () => void }) {
         <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
       </FormField>
 
-      <FormField label={t("tasks.description")}>
-        <Input value={description} onChange={(e) => setDescription(e.target.value)} />
-      </FormField>
+      {/* The description is markdown: written in a textarea, checked in a
+          preview. */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label id={descriptionLabelId} htmlFor={descriptionId} className="text-md-minus text-muted-foreground">
+            {t("tasks.description")}
+          </Label>
+          <div className={segmentedList} role="radiogroup" aria-label={t("tasks.descriptionMode")}>
+            {(["write", "preview"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={descriptionMode === mode}
+                className={segmentedTab}
+                data-state={descriptionMode === mode ? "active" : "inactive"}
+                onClick={() => setDescriptionMode(mode)}
+              >
+                {t(mode === "write" ? "tasks.descriptionWrite" : "tasks.descriptionPreview")}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {descriptionMode === "write" ? (
+          <Textarea
+            id={descriptionId}
+            aria-labelledby={descriptionLabelId}
+            rows={5}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        ) : (
+          <div
+            role="group"
+            aria-labelledby={descriptionLabelId}
+            className="min-h-[120px] overflow-auto border border-line bg-card px-2.5 py-2 text-[13px] text-ink"
+          >
+            {description.trim() === "" ? (
+              <p className="text-muted-foreground">{t("tasks.descriptionEmpty")}</p>
+            ) : (
+              <Markdown>{description}</Markdown>
+            )}
+          </div>
+        )}
+
+        <p className="text-[12px] text-tertiary">{t("tasks.markdownHint")}</p>
+      </div>
 
       <div className="flex gap-3">
         <FormField label={t("tasks.project")} className="flex-1">

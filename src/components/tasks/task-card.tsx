@@ -2,6 +2,7 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { Clock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Markdown } from "@/components/shared/markdown";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -77,7 +78,9 @@ export function TaskCardContent({ task, projectName, trackedSeconds, running }: 
       </div>
 
       {task.description && (
-        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{task.description}</p>
+        <div className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+          <Markdown compact>{task.description}</Markdown>
+        </div>
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-tertiary">
