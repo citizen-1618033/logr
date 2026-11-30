@@ -61,6 +61,7 @@ Create `.env.local`:
 
 ```
 POCKETBASE_URL=http://127.0.0.1:8090
+PORT=3000                      # the port the dev server serves on
 ANTHROPIC_API_KEY=sk-ant-...   # optional — AI assistant + LLM-backed project suggestions
 ```
 
@@ -73,7 +74,7 @@ Run the dev server:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000) — or whatever `PORT` in `.env.local` says.
 
 ## Self-host / deploy (Docker)
 
@@ -93,6 +94,8 @@ The app image is built by CI and pulled from `ghcr.io/zerox9dev/logr:main`. To b
 
 ```
 POCKETBASE_URL=http://pocketbase:8090         # server-only, defaults to the bundled service
+PORT=3000                                     # the port the app serves on
+POCKETBASE_PORT=8090                          # the host port PocketBase is published on
 ANTHROPIC_API_KEY=sk-ant-...                  # optional — AI assistant + project suggestions
 PB_ADMIN_EMAIL=admin@logr.local               # superuser created on first boot
 PB_ADMIN_PASSWORD=changeme_please_1234        # change before exposing the instance
@@ -102,9 +105,9 @@ PB_ADMIN_PASSWORD=changeme_please_1234        # change before exposing the insta
 
 The schema applies itself: `pb_migrations/` is mounted into the container and PocketBase runs any un-applied migration on start, so all nine collections and their API rules exist the moment the container reports healthy. The superuser is created from `PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD`.
 
-Open the PocketBase admin UI at **http://localhost:8090/_/** and sign in with those credentials. Schema changes made there are written back into `pb_migrations/` as new files — commit them.
+Open the PocketBase admin UI at **http://localhost:8090/_/** (or `http://localhost:$POCKETBASE_PORT/_/`) and sign in with those credentials. Schema changes made there are written back into `pb_migrations/` as new files — commit them.
 
-The app comes up at **http://localhost:3000**. Optional `.env` knobs: `APP_PORT` and `POCKETBASE_PORT` (change the host ports). See [`.env.example`](.env.example).
+The app comes up at **http://localhost:3000**. The ports live in `.env`: `PORT` is the port the app serves on (the container listens on it and publishes it on the host), `POCKETBASE_PORT` is the host port PocketBase is published on. Move `PORT` and the app follows — keep `APP_URL` in step with it. See [`.env.example`](.env.example).
 
 > `POCKETBASE_URL` is read at runtime, so changing it needs a container restart — never a rebuild.
 
