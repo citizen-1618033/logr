@@ -61,7 +61,6 @@ Create `.env.local`:
 
 ```
 POCKETBASE_URL=http://127.0.0.1:8090
-PORT=3000                      # the port the dev server serves on
 ANTHROPIC_API_KEY=sk-ant-...   # optional — AI assistant + LLM-backed project suggestions
 ```
 
@@ -74,7 +73,7 @@ Run the dev server:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) — or whatever `PORT` in `.env.local` says.
+Open [http://localhost:3000](http://localhost:3000).
 
 ## Self-host / deploy (Docker)
 
@@ -94,8 +93,6 @@ The app image is built by CI and pulled from `ghcr.io/zerox9dev/logr:main`. To b
 
 ```
 POCKETBASE_URL=http://pocketbase:8090         # server-only, defaults to the bundled service
-PORT=3000                                     # the port the app serves on
-POCKETBASE_PORT=8090                          # the host port PocketBase is published on
 ANTHROPIC_API_KEY=sk-ant-...                  # optional — AI assistant + project suggestions
 PB_ADMIN_EMAIL=admin@logr.local               # superuser created on first boot
 PB_ADMIN_PASSWORD=changeme_please_1234        # change before exposing the instance
@@ -105,30 +102,15 @@ PB_ADMIN_PASSWORD=changeme_please_1234        # change before exposing the insta
 
 The schema applies itself: `pb_migrations/` is mounted into the container and PocketBase runs any un-applied migration on start, so all nine collections and their API rules exist the moment the container reports healthy. The superuser is created from `PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD`.
 
-Open the PocketBase admin UI at **http://localhost:8090/_/** (or `http://localhost:$POCKETBASE_PORT/_/`) and sign in with those credentials. Schema changes made there are written back into `pb_migrations/` as new files — commit them.
+Open the PocketBase admin UI at **http://localhost:8090/_/** and sign in with those credentials. Schema changes made there are written back into `pb_migrations/` as new files — commit them.
 
-The app comes up at **http://localhost:3000**. The ports live in `.env`: `PORT` is the port the app serves on (the container listens on it and publishes it on the host), `POCKETBASE_PORT` is the host port PocketBase is published on. Move `PORT` and the app follows — keep `APP_URL` in step with it. See [`.env.example`](.env.example).
+The app comes up at **http://localhost:3000**. Optional `.env` knobs: `APP_PORT` and `POCKETBASE_PORT` (change the host ports). See [`.env.example`](.env.example).
 
 > `POCKETBASE_URL` is read at runtime, so changing it needs a container restart — never a rebuild.
 
 > **Production.** The bundled PocketBase is fine for local dev and small self-hosts, but its data lives in a single `pocketbase_data` Docker volume and backups are yours to handle. For anything you care about, run your own managed or otherwise persistent PocketBase and point `POCKETBASE_URL` at it.
 
 Prefer a one-click deploy? Use the [Deploy with Vercel](https://vercel.com/new/clone?repository-url=https://github.com/zerox9dev/logr) button at the top — with a PocketBase instance Vercel can reach.
-
-### PocketBase only
-
-`docker-compose.pocketbase.yml` runs the database on its own, for when the app runs on the host instead of in Docker:
-
-```bash
-docker compose -f docker-compose.pocketbase.yml up -d
-POCKETBASE_URL=http://127.0.0.1:8090 npm run dev
-```
-
-It is the same PocketBase as the full stack — same `pocketbase_data` volume, same `logr_default` network, same data — not a second empty one. The app container of the full stack keeps working alongside it.
-
-> The file names the project `logr` on purpose. Compose would otherwise derive a project name from the directory and start PocketBase over with an empty database.
-
-> The app container of the full stack counts as an orphan here, so `up` prints a warning about it. Leave it alone: `--remove-orphans` would delete that container.
 
 ### Stop / clean up
 
@@ -137,40 +119,6 @@ docker compose down     # stop the containers; the pocketbase_data volume is kep
 ```
 
 To drop the database too: `docker compose down -v`.
-
----
-
-## Deploy on Railway
-
-`.railway/railway.ts` describes the whole Railway project: the app and the PocketBase it talks to, as two services of one project.
-
-```bash
-npm install railway        # the SDK the authoring file imports
-railway login
-railway link               # pick the project and the environment
-railway config plan       # show what would change
-railway config apply      # make it so
-```
-
-Then deploy each service from the repository root — neither is connected to a GitHub repository, so the code travels with the CLI:
-
-```bash
-railway up --service loggr
-railway up --service pocketbase
-```
-
-The app reaches PocketBase over Railway's private network; `POCKETBASE_URL` is filled in from the other service's private domain, so there is no hostname to keep in step.
-
-**Secrets** are set per environment in the Railway dashboard, not in the authoring file. `preserve()` marks them as yours, so the CLI leaves them alone:
-
-| Service | Variable | Needed for |
-|---|---|---|
-| `loggr` | `APP_URL` | Google sign-in only — the public origin, e.g. `https://loggr-production.up.railway.app`. Without it the origin comes from the forwarded headers. |
-| `loggr` | `ANTHROPIC_API_KEY` | the in-app AI assistant (optional) |
-| `loggr` | `ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET` | Jira Cloud sync (optional) |
-| `pocketbase` | `PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD` | the superuser created while the database is still empty |
-
-The PocketBase image is built from `deploy/pocketbase/Dockerfile`: the upstream image ships the binary and no schema, so this one adds `pb_migrations/` and PocketBase applies the schema on its first boot. The database lives on a volume — 0.5 GB on the Free plan, more on paid ones.
 
 ---
 

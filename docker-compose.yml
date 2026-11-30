@@ -16,10 +16,6 @@
 #   docker compose up -d
 #   open http://localhost:3000
 #
-# The ports come from .env: PORT is the port the app serves on, POCKETBASE_PORT
-# the host port PocketBase is published on (admin UI at
-# http://localhost:<POCKETBASE_PORT>/_/).
-#
 # The bundled PocketBase is meant for local dev and small self-hosts. Its data
 # lives in the `pocketbase_data` volume — backups and persistence are yours to
 # handle. For production, point POCKETBASE_URL at your own managed instance.
@@ -40,11 +36,9 @@ services:
       APP_URL: ${APP_URL:-}
       ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
       ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
-      # The port the container listens on. Set PORT in .env to move the app.
-      PORT: ${PORT:-3000}
     ports:
-      # Published on the host under the same port the container serves on.
-      - "${PORT:-3000}:${PORT:-3000}"
+      # Override the host port if 3000 is taken: APP_PORT=3001 in .env
+      - "${APP_PORT:-3000}:3000"
 
   pocketbase:
     image: ghcr.io/muchobien/pocketbase:0.40.4
