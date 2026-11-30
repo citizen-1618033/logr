@@ -122,6 +122,35 @@ To drop the database too: `docker compose down -v`.
 
 ---
 
+## Deploy on Railway
+
+`.railway/railway.ts` describes the whole Railway project: the app and the PocketBase it talks to, as two services of one project. Both build from this repository, so a push to the branch it names is what puts a new version live.
+
+```bash
+npm install railway        # the SDK the authoring file imports
+railway login
+railway link               # pick the project and the environment
+railway config plan       # show what would change
+railway config apply      # make it so
+```
+
+The app reaches PocketBase over Railway's private network; `POCKETBASE_URL` is filled in from the other service's private domain, so there is no hostname to keep in step.
+
+**Secrets** are set per environment in the Railway dashboard, not in the authoring file. `preserve()` marks them as yours, so the CLI leaves them alone:
+
+| Service | Variable | Needed for |
+|---|---|---|
+| `loggr` | `APP_URL` | Google sign-in only — the public origin, e.g. `https://loggr-production.up.railway.app`. Without it the origin comes from the forwarded headers. |
+| `loggr` | `ANTHROPIC_API_KEY` | the in-app AI assistant (optional) |
+| `loggr` | `ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET` | Jira Cloud sync (optional) |
+| `pocketbase` | `PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD` | the superuser created while the database is still empty |
+
+The PocketBase image is built from `deploy/pocketbase/Dockerfile`: the upstream image ships the binary and no schema, so this one adds `pb_migrations/` and PocketBase applies the schema on its first boot. The database lives on a volume — 0.5 GB on the Free plan, more on paid ones.
+
+> **The branch in the authoring file.** It names the branch Railway builds from. Move it to `main` once the work on it is merged.
+
+---
+
 ## Scripts
 
 | Command | Description |
