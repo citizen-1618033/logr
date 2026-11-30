@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
 import { useToast } from "@/components/ui/toast";
+import { DataTransferPanel } from "@/components/shared/data-transfer-panel";
 import { useAppData } from "@/contexts/data-context";
 import { useT } from "@/i18n";
 import type { UserSettings } from "@/types/database";
@@ -134,7 +135,12 @@ export function SettingsForm() {
         {loading ? (
           <p className="py-8 text-center text-base text-muted-foreground">{t("common.loading")}</p>
         ) : (
-          <SettingsFields settings={settings} />
+          <div className="flex flex-col gap-8">
+            <SettingsFields settings={settings} />
+            {/* Outside the form on purpose: the data section has its own
+                buttons, and a nested form would swallow them. */}
+            <DataTransferPanel />
+          </div>
         )}
       </div>
     </div>

@@ -34,11 +34,17 @@ export function useToast() {
 // `app-portal` exempts the toast from the global square reset: sonner renders
 // it at the body, outside the .app-shell subtree, and the reset's !important
 // would otherwise beat any rounding utility from a later cascade layer.
+//
+// `unstyled: true` drops sonner's own CSS, and sonner gates its layout on
+// `[data-styled='true']` — so the row lives here: the card is a flex row of
+// icon, content and the close button. Sonner renders the close button
+// *first*, so it is pushed to the end of the row with `order-last`.
 const baseToast =
-  "app-portal !rounded-lg !bg-popover !border !border-(--cal-raised-line) !shadow-dropdown !text-ink !font-[inherit] !text-[13px]";
+  "app-portal flex items-center gap-2.5 px-3.5 py-3 !rounded-lg !bg-popover !border !border-(--cal-raised-line) !shadow-dropdown !text-ink !font-[inherit] !text-[13px]";
 
-const successToast = `${baseToast} !border-l-2 !border-l-[color:var(--color-money,#22c55e)]`;
-const errorToast   = `${baseToast} !border-l-2 !border-l-red-600`;
+// The icon wears the type's colour — the same green the accent bar uses.
+const successToast = `${baseToast} !border-l-2 !border-l-[color:var(--color-money,#22c55e)] [&_[data-icon]]:text-[color:var(--color-money,#22c55e)]`;
+const errorToast   = `${baseToast} !border-l-2 !border-l-red-600 [&_[data-icon]]:text-red-500`;
 const infoToast    = `${baseToast} !border-l-2 !border-l-ink`;
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -55,8 +61,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             toast: baseToast,
             title: "text-ink text-sm",
             description: "text-tertiary text-xs",
+            icon: "flex size-5 shrink-0 items-center justify-center",
+            content: "flex min-w-0 flex-1 flex-col gap-0.5",
             closeButton:
-              "!bg-transparent !border-none !text-tertiary hover:!text-ink",
+              "order-last shrink-0 rounded p-0.5 !bg-transparent !border-none !text-tertiary hover:!text-ink",
             success: successToast,
             error:   errorToast,
             info:    infoToast,
