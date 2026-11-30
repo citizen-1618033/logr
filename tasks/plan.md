@@ -16,6 +16,14 @@ report** (the shared report page and the CSV export).
 > section is the source of truth; where this plan and an earlier draft disagree, the
 > Decisions section wins.
 
+> **Follow-up:** [`tasks/workflow-plan.md`](./workflow-plan.md) — task keys
+> (`mxs-00001`), a configurable workflow, mentions, and the board's timer
+> decoupling. It builds on the `tasks` entity this plan introduces and amends
+> **D2** (the five columns become the default rather than the rule), **D4** (a
+> task gains a `key`) and **D11** (a task in "In progress" no longer starts the
+> timer). The decisions in *this* plan stay binding until that one says
+> otherwise.
+
 ---
 
 ## Decisions
@@ -32,7 +40,7 @@ report** (the shared report page and the CSV export).
 | D8 | The **task's project wins**: attaching a task sets the session's project (and client) to the task's. |
 | D9 | The title-bar input is a **task picker**. Typing shows existing tasks plus an explicit **"Create task «X»"** row; picking that row creates a task whose title is the typed text. |
 | D10 | A task created from the picker's create row is created as **`in_progress` and starts the timer immediately**. (The board's own "New task" dialog defaults to `todo`.) |
-| D11 | **Dropping a card into `in_progress` starts the live timer** on that task. **Moving it out of `in_progress` stops and saves** that session. |
+| D11 | **Dropping a card into `in_progress` starts the live timer** on that task. **Moving it out of `in_progress` stops and saves** that session. **Amended by [`tasks/workflow-plan.md`](./workflow-plan.md) T1–T2:** the board no longer starts *or* stops the clock. A task in "In progress" does not start the timer; moving a card does not stop it. Starting the clock is always explicit. |
 | D12 | If the timer is already running when the task changes, the run is **split** — elapsed time is saved against the old target and the clock carries on for the new one. Same rule as the existing `selectProject`. |
 | D13 | Tracking time **without** a task remains possible (`task_id` is nullable). |
 | D14 | The board lives at **`/app/tasks`**, with a project filter (including "No project"), a search field, and a sort (position / priority / due date). Default filter: all projects. Built as a reusable component so the project page can host it later. |
@@ -137,6 +145,10 @@ outside the app:
 ## Task List
 
 Full detail, acceptance criteria and verification steps: [`tasks/todo.md`](./todo.md).
+
+> **Next:** [`tasks/workflow-todo.md`](./workflow-todo.md) — the follow-up work
+> (task keys, a configurable workflow, mentions, the board's timer decoupling,
+> and the export/import defects found while reviewing this implementation).
 
 ### Phase 1 — Data foundation
 - [x] Task 1: `tasks` collection migration
