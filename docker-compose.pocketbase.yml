@@ -1,0 +1,50 @@
+# =============================================================================
+# logr — PocketBase only
+#
+# The same PocketBase the full stack runs, on its own. Use it when the app
+# runs outside Docker — `npm run dev` on the host — and only the database
+# needs to be containerised:
+#
+#   docker compose -f docker-compose.pocketbase.yml up -d
+#   POCKETBASE_URL=http://127.0.0.1:8090 npm run dev
+#
+# The app never talks to PocketBase from the browser, so publishing the
+# port on the host is enough for local development.
+#
+# `name` pins the project to "logr" — the same one docker-compose.yml uses.
+# That keeps the `pocketbase_data` volume and the `logr_default` network
+# shared between the two files, so this is the same database with the same
+# data, not a second empty one. Changing the name would start PocketBase
+# over with an empty database.
+# =============================================================================
+
+name: logr
+
+services:
+  pocketbase:
+    image: ghcr.io/muchobien/pocketbase:0.40.4
+    restart: unless-stopped
+    environment:
+      # Bootstraps the superuser on every boot so a fresh clone needs no manual
+      # setup. Change both before exposing this instance to anything public.
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:-admin@logr.local}
+      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:-changeme_please_1234}
+    # The image's entrypoint passes --dir/--publicDir/--hooksDir but not
+    # --migrationsDir, which would otherwise default next to the data dir.
+    # Pinning it keeps the mount below the single source of truth.
+    command: ["--migrationsDir=/pb_migrations"]
+    volumes:
+      - pocketbase_data:/pb_data
+      # Collections + API rules, applied automatically on start.
+      - ./pb_migrations:/pb_migrations
+    ports:
+      # Admin UI at http://localhost:8090/_/ — override with POCKETBASE_PORT.
+      - "${POCKETBASE_PORT:-8090}:8090"
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8090/api/health || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pocketbase_data:

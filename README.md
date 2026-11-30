@@ -115,6 +115,21 @@ The app comes up at **http://localhost:3000**. The ports live in `.env`: `PORT` 
 
 Prefer a one-click deploy? Use the [Deploy with Vercel](https://vercel.com/new/clone?repository-url=https://github.com/zerox9dev/logr) button at the top — with a PocketBase instance Vercel can reach.
 
+### PocketBase only
+
+`docker-compose.pocketbase.yml` runs the database on its own, for when the app runs on the host instead of in Docker:
+
+```bash
+docker compose -f docker-compose.pocketbase.yml up -d
+POCKETBASE_URL=http://127.0.0.1:8090 npm run dev
+```
+
+It is the same PocketBase as the full stack — same `pocketbase_data` volume, same `logr_default` network, same data — not a second empty one. The app container of the full stack keeps working alongside it.
+
+> The file names the project `logr` on purpose. Compose would otherwise derive a project name from the directory and start PocketBase over with an empty database.
+
+> The app container of the full stack counts as an orphan here, so `up` prints a warning about it. Leave it alone: `--remove-orphans` would delete that container.
+
 ### Stop / clean up
 
 ```bash
